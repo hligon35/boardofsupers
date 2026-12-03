@@ -12,12 +12,13 @@ For a local web preview, run `python -m http.server 8000` from this folder and v
 
 - Responsive desktop and mobile layouts with an accessible mobile menu.
 - Candidate introduction and biography sourced from [B3U](https://b3unstoppable.net/about/).
-- Expandable proposed community discussion topics.
+- Bree’s complete mission statement, supplied by the client.
+- Six expandable priorities drawn from that mission: public schools; farmland and open spaces; growth, roads, and services; county spending; emergency response and internet access; and resident participation.
 - A demonstration sign-up form that does not transmit or save information.
 - A link to official Virginia voter information.
 
 ## Draft status
 
-Campaign messaging and discussion topics are illustrative and require candidate review. Election dates, the official platform, campaign committee details, and the appropriate authorization statement must be supplied before publication. The sign-up form requires a separate service integration before it can accept real submissions.
+The mission statement is reproduced verbatim from the client’s supplied text. The hero, biography introduction, priorities, and involvement copy reflect that mission. Election dates, campaign committee details, and the appropriate authorization statement must be supplied before publication. The sign-up form requires a separate service integration before it can accept real submissions.
 
 Photography and biographical information come from Bree's existing [B3U website](https://b3unstoppable.net/).
