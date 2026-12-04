@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "boardofsupers",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-04",
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "vars": {
+    "CAMPAIGN_EMAIL": "bc4supervisor@gmail.com"
+  }
+}

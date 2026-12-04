@@ -1,0 +1,75 @@
+(() => {
+  const form = document.querySelector('#contact-form');
+  const status = document.querySelector('#contact-status');
+  const submit = document.querySelector('#contact-submit');
+  const interest = form.elements.interest;
+  const updates = document.querySelector('#updates-permission');
+  let widget, token = '', busy = false, loading;
+  const labels = { concern: 'Send concern', volunteer: 'Send volunteer request', updates: 'Request updates' };
+  function updateButton() { submit.disabled = busy || !token; submit.textContent = busy ? 'Sending…' : labels[interest.value]; }
+  function selectionChanged() {
+    const isUpdates = interest.value === 'updates';
+    updates.hidden = !isUpdates; form.elements.updatesConsent.required = isUpdates;
+    if (!isUpdates) form.elements.updatesConsent.checked = false;
+    form.elements.message.required = interest.value === 'concern';
+    document.querySelector('#message-requirement').textContent = interest.value === 'concern' ? '(required)' : '(optional)';
+    updateButton();
+  }
+  interest.addEventListener('change', selectionChanged);
+  selectionChanged();
+  function loadTurnstile() {
+    return new Promise((resolve, reject) => {
+      window.contactTurnstileReady = resolve;
+      const script = document.createElement('script');
+      script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=contactTurnstileReady&render=explicit';
+      script.async = true; script.onerror = reject;
+      document.head.append(script);
+    });
+  }
+  async function initialize() {
+    try {
+      const response = await fetch('/api/contact/config', { signal: AbortSignal.timeout(10000) });
+      if (!response.ok) throw new Error('configuration');
+      const config = await response.json();
+      if (!config.available || !config.siteKey) throw new Error('configuration');
+      await loadTurnstile();
+      form.hidden = false;
+      widget = window.turnstile.render('#contact-challenge', {
+        sitekey: config.siteKey, action: 'contact', size: 'flexible',
+        callback(value) { token = value; if (/security check/i.test(status.textContent)) status.textContent = 'Ready to send your request.'; updateButton(); },
+        'expired-callback'() { token = ''; updateButton(); status.textContent = 'Please complete the security check again.'; },
+        'error-callback'() { token = ''; updateButton(); status.textContent = 'The security check could not load. Please try again or email the campaign.'; },
+      });
+      status.textContent = 'Complete the security check to send your request.';
+    } catch {
+      status.textContent = 'The form is temporarily unavailable. Please email bc4supervisor@gmail.com.';
+    }
+  }
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (busy || !token || !form.reportValidity()) return;
+    busy = true; updateButton(); status.textContent = 'Sending your request…';
+    const fields = new FormData(form);
+    try {
+      const response = await fetch('/api/contact', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: fields.get('name'), email: fields.get('email'), interest: fields.get('interest'), message: fields.get('message'), website: fields.get('website'), consent: fields.has('consent'), updatesConsent: fields.has('updatesConsent'), token }),
+        signal: AbortSignal.timeout(40000),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.error || 'We could not confirm your submission. Please email the campaign.');
+      form.reset(); selectionChanged();
+      status.textContent = result.autoReplySent ? 'Thank you. Your request has been sent to the campaign, and a confirmation email is on its way. Please check your spam folder too.' : 'Thank you. Your request has been sent to the campaign, but the confirmation email could not be sent. You do not need to submit again.';
+    } catch (error) {
+      status.textContent = error.name === 'TimeoutError' || error instanceof TypeError ? 'We could not confirm whether your request was received. Please email bc4supervisor@gmail.com before submitting again.' : error.message;
+    } finally {
+      busy = false; token = ''; updateButton();
+      if (widget !== undefined) window.turnstile.reset(widget);
+    }
+  });
+  // Load the third-party security widget only when the contact section is near view.
+  const observer = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting) && !loading) { loading = initialize(); observer.disconnect(); }
+  }, { rootMargin: '300px' });
+  observer.observe(document.querySelector('#join'));
+})();
