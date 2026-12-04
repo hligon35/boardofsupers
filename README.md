@@ -1,12 +1,12 @@
-# Dr. Bree Charles — South Anna Campaign Preview
+# Dr. Bree Charles — South Anna Campaign Website
 
-A responsive campaign website design concept for Dr. Bree Charles, running for Board of Supervisors in the South Anna District of Hanover County, Virginia.
+A responsive campaign website for Dr. Bree Charles, running for Board of Supervisors in the South Anna District of Hanover County, Virginia.
 
-## Open the preview
+## Open the website
 
 Open `index.html` in a browser. No build or installation is required. Keep `DrBree.JPG` beside the HTML. Google Fonts loads when an internet connection is available, with system font fallbacks otherwise.
 
-For a local web preview, run `python -m http.server 8000` from this folder and visit `http://localhost:8000`.
+For a local website, run `python -m http.server 8000` from this folder and visit `http://localhost:8000`.
 
 ## Included
 
@@ -14,10 +14,10 @@ For a local web preview, run `python -m http.server 8000` from this folder and v
 - Candidate introduction and biography sourced from [B3U](https://b3unstoppable.net/about/).
 - Bree’s complete mission statement, supplied by the client.
 - Six expandable priorities drawn from that mission: public schools; farmland and open spaces; growth, roads, and services; county spending; emergency response and internet access; and resident participation.
-- A demonstration sign-up form that does not transmit or save information.
+- An unavailable sign-up form with disabled controls until a real service is connected.
 - A link to official Virginia voter information.
 
-## Draft status
+## Remaining setup
 
 The mission statement is reproduced verbatim from the client’s supplied text. The hero, biography introduction, priorities, and involvement copy reflect that mission. Election dates, campaign committee details, and the appropriate authorization statement must be supplied before publication. The sign-up form requires a separate service integration before it can accept real submissions.
 
