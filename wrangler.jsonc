@@ -3,12 +3,17 @@
   "name": "boardofsupers",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-04",
+  "routes": [
+    { "pattern": "bcharles4supervisor.com", "custom_domain": true },
+    { "pattern": "www.bcharles4supervisor.com", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/admin", "/admin/*"]
   },
   "vars": {
-    "CAMPAIGN_EMAIL": "bc4supervisor@gmail.com"
+    "CAMPAIGN_EMAIL": "bc4supervisor@gmail.com",
+    "CONTACT_RECIPIENT_EMAIL": "hligon@getsparqd.com"
   }
 }
