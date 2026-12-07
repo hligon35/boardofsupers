@@ -1,6 +1,8 @@
 import { accessConfig, accessLoginUrl, authenticateAdmin } from './admin-auth.js';
 import { adminApi, json as adminJson, saveSubscriber, trackPageView } from './admin-api.js';
 import { renderAdminPage } from './admin-page.js';
+import { normalizeEmail } from '../email-validation.js';
+import { SITE_ORIGIN, CAMPAIGN_EMAIL, CONTACT_RECIPIENT_EMAIL, canonicalRedirect } from './site-config.js';
 
 const interests = {
   concern: 'Share a concern',
@@ -8,10 +10,9 @@ const interests = {
   updates: 'Receive campaign updates',
 };
 const json = (body, status = 200) => Response.json(body, {
-  status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+  status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' },
 });
-const ready = env => Boolean(env.RESEND_API_KEY && env.MAIL_FROM && env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY);
-const validEmail = value => typeof value === 'string' && value.length <= 254 && /^[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+$/.test(value);
+const ready = env => Boolean(env.RESEND_API_KEY && env.MAIL_FROM && env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY && normalizeEmail(env.CONTACT_RECIPIENT_EMAIL || CONTACT_RECIPIENT_EMAIL));
 async function readBody(request) {
   const reader = request.body?.getReader();
   if (!reader) throw new Error('body');
@@ -38,6 +39,11 @@ async function sendMail(env, email, fetcher) {
 }
 export async function handleRequest(request, env, fetcher = fetch) {
   const url = new URL(request.url);
+  const redirect = canonicalRedirect(request);
+  if (redirect) return redirect;
+  if (url.pathname === '/robots.txt' && url.hostname !== new URL(SITE_ORIGIN).hostname) {
+    return new Response(request.method === 'HEAD' ? null : 'User-agent: *\nDisallow: /\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-cache' } });
+  }
   if (url.pathname === '/api/traffic') return trackPageView(request, env);
   if (url.pathname === '/api/admin/logout') {
     const config = accessConfig(env);
@@ -65,6 +71,7 @@ export async function handleRequest(request, env, fetcher = fetch) {
     if (!page) return new Response('Not found.', { status: 404, headers: { 'Cache-Control': 'private, no-store' } });
     return new Response(request.method === 'HEAD' ? null : renderAdminPage(page, configured, config ? accessLoginUrl(request.url, config) : ''), { headers: {
       'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'private, no-store',
+      'X-Robots-Tag': 'noindex, nofollow',
       'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
       'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     } });
@@ -74,7 +81,11 @@ export async function handleRequest(request, env, fetcher = fetch) {
   }
   if (url.pathname !== '/api/contact') {
     if (url.pathname.startsWith('/api/')) return json({ error: 'Not found.' }, 404);
-    return env.ASSETS.fetch(request);
+    const asset = await env.ASSETS.fetch(request);
+    if (url.hostname === new URL(SITE_ORIGIN).hostname) return asset;
+    const headers = new Headers(asset.headers);
+    headers.set('X-Robots-Tag', 'noindex, nofollow');
+    return new Response(asset.body, { status: asset.status, statusText: asset.statusText, headers });
   }
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
   if (request.headers.get('Origin') !== url.origin) return json({ error: 'Please submit from the campaign website.' }, 403);
@@ -85,10 +96,11 @@ export async function handleRequest(request, env, fetcher = fetch) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return json({ error: 'Invalid submission.' }, 400);
   if (data.website) return json({ error: 'Unable to submit this request.' }, 400);
   const name = typeof data.name === 'string' ? data.name.trim() : '';
-  const email = typeof data.email === 'string' ? data.email.trim() : '';
+  const email = normalizeEmail(data.email);
   const message = typeof data.message === 'string' ? data.message.trim() : '';
   const interest = Object.hasOwn(interests, data.interest) ? data.interest : null;
-  if (!name || name.length > 120 || /[\r\n\x00-\x1f]/.test(name) || !validEmail(email) ||
+  if (!email) return json({ error: 'Enter a valid email address, such as name@example.com.', field: 'email' }, 400);
+  if (!name || name.length > 120 || /[\r\n\x00-\x1f]/.test(name) ||
       !interest || message.length > 5000 || (interest === 'concern' && !message) ||
       data.consent !== true || (interest === 'updates' && data.updatesConsent !== true)) {
     return json({ error: 'Enter your name, a valid email, and a selection. Concerns need a message; update requests need permission to email you.' }, 400);
@@ -114,7 +126,8 @@ export async function handleRequest(request, env, fetcher = fetch) {
       return json({ error: 'Your campaign update sign-up could not be saved. Please try again.' }, 503);
     }
   }
-  const recipient = env.CAMPAIGN_EMAIL || 'bc4supervisor@gmail.com';
+  const recipient = normalizeEmail(env.CONTACT_RECIPIENT_EMAIL || CONTACT_RECIPIENT_EMAIL);
+  const campaignEmail = env.CAMPAIGN_EMAIL || CAMPAIGN_EMAIL;
   try {
     await sendMail(env, {
       to: [recipient], reply_to: email,
@@ -128,9 +141,9 @@ export async function handleRequest(request, env, fetcher = fetch) {
   let autoReplySent = false;
   try {
     await sendMail(env, {
-      to: [email], reply_to: recipient,
+      to: [email], reply_to: campaignEmail,
       subject: 'Thank you for contacting Dr. Bridget Charles',
-      text: `Thank you for contacting the campaign for Dr. Bridget Charles, candidate for Hanover County Board of Supervisors, South Anna District.\n\nWe received your request to ${interests[interest].toLowerCase()}. ${interest === 'updates' ? 'You are subscribed to campaign updates. Reply to this email if you would like to stop receiving updates.' : 'The campaign team will review your message.'}\n\nThis is an automatic confirmation. You can reply to this email to reach the campaign at ${recipient}.\n\nDr. Bridget Charles Campaign\nEvery resident. Every voice.`,
+      text: `Thank you for contacting the campaign for Dr. Bridget Charles, candidate for Hanover County Board of Supervisors, South Anna District.\n\nWe received your request to ${interests[interest].toLowerCase()}. ${interest === 'updates' ? 'You are subscribed to campaign updates. Reply to this email if you would like to stop receiving updates.' : 'The campaign team will review your message.'}\n\nThis is an automatic confirmation. You can reply to this email to reach the campaign at ${campaignEmail}.\n\nDr. Bridget Charles Campaign\nEvery resident. Every voice.`,
     }, fetcher);
     autoReplySent = true;
   } catch { console.error('Campaign request accepted; automatic reply was not confirmed by the email provider.'); }

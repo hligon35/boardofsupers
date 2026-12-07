@@ -1,9 +1,33 @@
+import { normalizeEmail, emailError } from './email-validation.js';
+
 (() => {
   const form = document.querySelector('#contact-form');
   const status = document.querySelector('#contact-status');
   const submit = document.querySelector('#contact-submit');
   const interest = form.elements.interest;
   const updates = document.querySelector('#updates-permission');
+  const email = form.elements.email;
+  const emailFeedback = document.querySelector('#contact-email-error');
+  let emailTouched = false;
+  // Validate explicitly so a malformed email gets a field-level message and focus.
+  // Without JavaScript, the input's required/type=email validation remains available.
+  form.noValidate = true;
+  function validateEmail(reveal = false) {
+    const error = emailError(email.value);
+    email.setCustomValidity(error);
+    const visible = Boolean(error && (reveal || emailTouched));
+    emailFeedback.hidden = !visible;
+    emailFeedback.textContent = visible ? error : '';
+    email.setAttribute('aria-invalid', String(visible));
+    return !error;
+  }
+  email.addEventListener('input', () => validateEmail());
+  email.addEventListener('blur', () => {
+    emailTouched = true;
+    const normalized = normalizeEmail(email.value);
+    if (normalized) email.value = normalized;
+    validateEmail(true);
+  });
   let widget, token = '', busy = false, loading;
   const labels = { concern: 'Send concern', volunteer: 'Send volunteer request', updates: 'Request updates' };
   function updateButton() { submit.disabled = busy || !token; submit.textContent = busy ? 'Sending…' : labels[interest.value]; }
@@ -48,7 +72,12 @@
   }
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (busy || !token || !form.reportValidity()) return;
+    if (busy) return;
+    emailTouched = true;
+    if (!validateEmail(true)) { email.focus(); return; }
+    email.value = normalizeEmail(email.value);
+    if (!form.reportValidity()) return;
+    if (!token) { status.textContent = 'Please complete the security check before sending.'; return; }
     busy = true; updateButton(); status.textContent = 'Sending your request…';
     const fields = new FormData(form);
     try {
@@ -57,9 +86,16 @@
         body: JSON.stringify({ name: fields.get('name'), email: fields.get('email'), interest: fields.get('interest'), message: fields.get('message'), website: fields.get('website'), consent: fields.has('consent'), updatesConsent: fields.has('updatesConsent'), token }),
         signal: AbortSignal.timeout(40000),
       });
-      const result = await response.json();
-      if (!response.ok || !result.ok) throw new Error(result.error || 'We could not confirm your submission. Please email the campaign.');
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.ok) {
+        if (result?.field === 'email') {
+          emailFeedback.textContent = result.error || 'Enter a valid email address, such as name@example.com.';
+          emailFeedback.hidden = false; email.setAttribute('aria-invalid', 'true'); email.focus();
+        }
+        throw new Error(result?.error || 'We could not confirm your submission. Please email the campaign.');
+      }
       form.reset(); selectionChanged();
+      emailTouched = false; email.setCustomValidity(''); email.removeAttribute('aria-invalid'); emailFeedback.hidden = true; emailFeedback.textContent = '';
       status.textContent = result.subscribed ? 'Thank you. You are subscribed to campaign updates. You can email the campaign at any time to stop receiving them.' : result.autoReplySent ? 'Thank you. Your request has been sent to the campaign, and a confirmation email is on its way. Please check your spam folder too.' : 'Thank you. Your request has been sent to the campaign, but the confirmation email could not be sent. You do not need to submit again.';
     } catch (error) {
       status.textContent = error.name === 'TimeoutError' || error instanceof TypeError ? 'We could not confirm whether your request was received. Please email bc4supervisor@gmail.com before submitting again.' : error.message;

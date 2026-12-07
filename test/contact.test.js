@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { database } from '../test-support/database.js';
 import worker, { handleRequest } from '../src/worker.js';
-const env = { RESEND_API_KEY: 'test-key', MAIL_FROM: 'Campaign <campaign@example.com>', TURNSTILE_SITE_KEY: 'site-key', TURNSTILE_SECRET_KEY: 'secret-key', CAMPAIGN_EMAIL: 'bc4supervisor@gmail.com', ASSETS: { fetch: async () => new Response('asset') } };
+const env = { RESEND_API_KEY: 'test-key', MAIL_FROM: 'Campaign <campaign@example.com>', TURNSTILE_SITE_KEY: 'site-key', TURNSTILE_SECRET_KEY: 'secret-key', CAMPAIGN_EMAIL: 'bc4supervisor@gmail.com', CONTACT_RECIPIENT_EMAIL: 'hligon@getsparqd.com', ASSETS: { fetch: async () => new Response('asset') } };
 const valid = { name: 'Test Resident', email: 'resident@example.com', interest: 'concern', message: 'Please review road capacity.', consent: true, updatesConsent: false, token: 'challenge', website: '' };
 const request = (data = valid, headers = {}) => new Request('https://campaign.example/api/contact', { method: 'POST', headers: { Origin: 'https://campaign.example', 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(data) });
 function provider({ challenge = {}, campaignFail = false, replyFail = false } = {}) {
@@ -10,7 +10,7 @@ function provider({ challenge = {}, campaignFail = false, replyFail = false } = 
  const fetcher = async (url, options) => {
   const data = JSON.parse(options.body); calls.push({ url, data });
   if (url.includes('siteverify')) return Response.json({ success: true, hostname: 'campaign.example', action: 'contact', ...challenge });
-  const fail = data.to[0] === env.CAMPAIGN_EMAIL ? campaignFail : replyFail;
+  const fail = data.to[0] === env.CONTACT_RECIPIENT_EMAIL ? campaignFail : replyFail;
   return Response.json(fail ? { message: 'provider error' } : { id: 'message-id' }, { status: fail ? 500 : 200 });
  };
  return { calls, fetcher };
@@ -20,7 +20,7 @@ test('campaign notification and reply use separate recipients and reply-to addre
  assert.deepEqual(await response.json(), { ok: true, autoReplySent: true });
  assert.equal(mock.calls.length, 3);
  const campaign = mock.calls[1].data, reply = mock.calls[2].data;
- assert.deepEqual(campaign.to, [env.CAMPAIGN_EMAIL]); assert.equal(campaign.reply_to, valid.email);
+ assert.deepEqual(campaign.to, [env.CONTACT_RECIPIENT_EMAIL]); assert.equal(campaign.reply_to, valid.email);
  assert(campaign.text.includes(valid.message)); assert(campaign.text.includes('permission: No'));
  assert.deepEqual(reply.to, [valid.email]); assert.equal(reply.reply_to, env.CAMPAIGN_EMAIL);
  assert(!reply.text.includes(valid.message));
@@ -112,4 +112,22 @@ test('update storage must succeed; notification failures do not undo a stored si
  assert.equal((await handleRequest(request(data), { ...env, CAMPAIGN_DB: db }, failed.fetcher)).status, 503);
  assert.equal(failed.calls.length, 1);
  db.sqlite.close();
+});
+
+test('malformed emails return a field error before Turnstile, storage or mail', async () => {
+ for (const email of ['plain', 'a@example', 'a@@example.com', '.a@example.com', 'a..b@example.com', 'a@-example.com', 'a@example_.com', 'a@example..com', 'a@example.com,other@example.com', 'a@example.com\r\nBcc: other@example.com', 'a'.repeat(65) + '@example.com']) {
+  const response = await handleRequest(request({ ...valid, email }), env, () => assert.fail('Invalid addresses must not reach a provider'));
+  assert.equal(response.status, 400, email);
+  assert.equal((await response.json()).field, 'email');
+ }
+});
+test('valid addresses normalize spaces/domain, preserve plus tags and route to the temporary recipient', async () => {
+ const mock = provider();
+ const response = await handleRequest(request({ ...valid, email: ' Resident+Roads@EXAMPLE.COM ' }), { ...env, CONTACT_RECIPIENT_EMAIL: undefined }, mock.fetcher);
+ assert.equal(response.status, 200);
+ assert.deepEqual(mock.calls[1].data.to, ['hligon@getsparqd.com']);
+ assert.equal(mock.calls[1].data.reply_to, 'Resident+Roads@example.com');
+ assert.deepEqual(mock.calls[2].data.to, ['Resident+Roads@example.com']);
+ assert.equal(mock.calls[2].data.reply_to, 'bc4supervisor@gmail.com');
+ assert.equal(mock.calls[1].data.from, env.MAIL_FROM);
 });

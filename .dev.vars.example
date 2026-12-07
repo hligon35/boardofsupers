@@ -2,4 +2,6 @@
 CF_ACCESS_TEAM_DOMAIN=your-team.cloudflareaccess.com
 CF_ACCESS_AUD=your-access-application-audience
 ADMIN_EMAILS=approved-admin@example.com
+CONTACT_RECIPIENT_EMAIL=hligon@getsparqd.com
+CAMPAIGN_EMAIL=bc4supervisor@gmail.com
 # Preserve the contact provider variables described in README.md.

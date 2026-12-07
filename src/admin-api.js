@@ -1,5 +1,5 @@
 export const json = (body, status = 200) => Response.json(body, {
-  status, headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Cookie, Cf-Access-Jwt-Assertion' },
+  status, headers: { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Vary': 'Cookie, Cf-Access-Jwt-Assertion', 'X-Robots-Tag': 'noindex, nofollow' },
 });
 export function csvCell(value) {
   let text = String(value ?? '');
@@ -55,7 +55,7 @@ export async function adminApi(request, env, identity) {
           } catch { controller.error(new Error('Subscriber export failed. Please retry.')); }
         },
       });
-      return new Response(stream, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="bridget-charles-subscribers-${new Date().toISOString().slice(0, 10)}.csv"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
+      return new Response(stream, { headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="bridget-charles-subscribers-${new Date().toISOString().slice(0, 10)}.csv"`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' } });
     }
     const page = Math.max(1, Math.min(1000000, Number.parseInt(url.searchParams.get('page'), 10) || 1));
     const count = await env.CAMPAIGN_DB.prepare(`SELECT COUNT(*) AS total FROM subscribers ${where}`).bind(pattern, pattern).first();

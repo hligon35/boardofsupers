@@ -16,7 +16,7 @@ npm run dev
 
 ## Contact form
 
-Visitors can share a concern, volunteer, or request campaign updates. Concerns require a message. Update requests require separate email permission. Submission records, including that permission, are emailed to **bc4supervisor@gmail.com**. With the admin database configured, explicit campaign update requests are also saved to the subscriber list. Concerns and volunteer requests are never subscribed automatically. This site does not send recurring campaign updates.
+Visitors can share a concern, volunteer, or request campaign updates. Concerns require a message. Update requests require separate email permission. Submission records, including that permission, are temporarily emailed to **hligon@getsparqd.com** through `CONTACT_RECIPIENT_EMAIL`. The public campaign email and visitor confirmation Reply-To remain **bc4supervisor@gmail.com** through `CAMPAIGN_EMAIL`. With the admin database configured, explicit campaign update requests are also saved to the subscriber list. Concerns and volunteer requests are never subscribed automatically. This site does not send recurring campaign updates.
 
 The server validates request origin, size, fields, consent, and Turnstile hostname/action before calling Resend. Each accepted request sends a campaign notification with the visitor as Reply-To, then a plain-text confirmation with the campaign as Reply-To. The reply does not repeat visitor-supplied content. No contact details are written to application logs.
 
@@ -27,7 +27,7 @@ Until runtime configuration is complete, the form stays hidden and the direct em
 ## Production setup — Cloudflare Workers
 
 1. Confirm the existing Worker name matches `wrangler.jsonc` (`boardofsupers`), and preserve the existing production domain/routes. If the site currently uses GitHub Pages, it needs a backend deployment or migration before this form can run. If it uses Cloudflare Pages, adapt the deployment to Pages Functions rather than publishing static assets alone.
-2. In Resend, verify a domain you control and choose a sender such as `Dr. Bridget Charles Campaign <campaign@YOUR_VERIFIED_DOMAIN>`. Gmail is the recipient/Reply-To, not the authenticated sender. Use a sending key authorized for that domain.
+2. In Resend, verify a domain you control and choose a sender such as `Dr. Bridget Charles Campaign <campaign@YOUR_VERIFIED_DOMAIN>`. The recipient and public campaign Reply-To are separate from the authenticated sender; keep `MAIL_FROM` on an existing Resend-verified domain. Use a sending key authorized for that domain.
 3. Create a Cloudflare Turnstile widget for the exact production hostname(s).
 4. Set these production values in the Worker's Settings → Variables and Secrets. Encrypt API keys and the Turnstile secret. Never put secret values into HTML, Git, build logs, or chat:
 
@@ -37,12 +37,13 @@ Until runtime configuration is complete, the form stays hidden and the direct em
 | `MAIL_FROM` | Verified sender, including campaign display name |
 | `TURNSTILE_SITE_KEY` | Turnstile public site key |
 | `TURNSTILE_SECRET_KEY` | Turnstile secret (secret) |
-| `CAMPAIGN_EMAIL` | `bc4supervisor@gmail.com` (already in Wrangler vars) |
+| `CAMPAIGN_EMAIL` | `bc4supervisor@gmail.com` (public campaign contact / confirmation Reply-To) |
+| `CONTACT_RECIPIENT_EMAIL` | `hligon@getsparqd.com` (temporary submission recipient, already in Wrangler vars) |
 
 For local development, put the same values in a gitignored `.dev.vars` file. Turnstile's allowed hostname must match the local URL, and server validation stays enabled. Do not use dummy keys in production.
 
 5. Run `npm ci`, `npm test`, then `npm run deploy`. For Cloudflare Git builds, use build command `npm run build` and deploy command `npx wrangler deploy`. Keep the committed lockfile so `npm ci` works.
-6. Open the production contact section and submit each request type using a real test inbox. Confirm the campaign notification arrives at Gmail, its Reply button addresses the submitter, and the submitter receives an acknowledgement whose Reply button addresses the campaign. Confirm inbox/spam placement and Resend delivery events. Test validation, update consent, and mobile layout before announcing launch.
+6. Open the production contact section and submit each request type using a real test inbox. Confirm the campaign notification arrives at hligon@getsparqd.com, its Reply button addresses the submitter, and the submitter receives an acknowledgement whose Reply button addresses the campaign. Confirm inbox/spam placement and Resend delivery events. Test validation, update consent, and mobile layout before announcing launch.
 
 ## Content and assets
 
@@ -85,3 +86,22 @@ Earlier update requests existed only as campaign emails. They are not retroactiv
 5. Test production sign-in, sign-out, denied email addresses, expired sessions, both pages on desktop/mobile, and a consented update sign-up. Verify the new record appears in CSV and unrelated requests do not. Open the public page and confirm the daily view count changes. Check initial empty states before any production sign-ups or traffic are collected.
 
 All admin responses are private/no-store. Read-only reporting/export endpoints validate authentication independently of the edge application. The asset build includes only public files; Worker source, migrations, tests, and configuration are not served as assets. Only the two admin pages and essential sign-in/account controls are exposed.
+
+
+## Search and AI discovery — bcharles4supervisor.com
+
+The canonical public URL is **https://bcharles4supervisor.com/**. Wrangler routes include the apex and `www` custom domains; the domain must be active in the existing Cloudflare account before deploying. Public GET/HEAD requests to the `www` alias, HTTP apex, or `/index.html` redirect permanently to the HTTPS apex while preserving campaign query parameters. APIs and authenticated routes retain their request origin.
+
+The public HTML includes the campaign title/description, canonical URL, Open Graph and Twitter previews, the existing portrait and its dimensions, a branded favicon, direct font loading with preconnects, and a linked JSON-LD graph for Person, WebSite, WebPage, page sections, and ImageObject. Structured facts reflect the visible candidate/office/location information; they do not invent election dates, endorsements, social profiles, street addresses, or an elected position. Campaign messaging is unchanged.
+
+`robots.txt` permits public crawling (including search/AI search bots that obey the wildcard group) and excludes admin/API paths. `sitemap.xml` contains the single canonical page, with no private URLs or fragment-only entries. Admin/API responses have noindex headers. Preview/Workers hostnames receive noindex headers and a disallow-all robots file; the production sitemap and canonical URL continue to point to the real domain. Robots directives do not replace the existing admin authentication.
+
+Google's [AI search guidance](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) emphasizes normal SEO and accessible, accurate content. OpenAI's [crawler documentation](https://developers.openai.com/api/docs/bots) describes OAI-SearchBot's role in ChatGPT search. The site allows public search discovery without a special AI-only page or unsupported ranking promises. No crawler training preferences were changed.
+
+After production deployment, verify the domain in Google Search Console and Bing Webmaster Tools, submit `https://bcharles4supervisor.com/sitemap.xml`, and inspect the homepage/canonical URL and social previews. If Cloudflare security settings challenge legitimate search crawlers, review those settings in the account; robots.txt cannot override an edge block. Search-engine indexing, domain DNS/activation, and live delivery have not been verified by local tests.
+
+### Email validation and routing
+
+The browser and Worker import the same `email-validation.js` policy. It trims surrounding spaces, normalizes domain case, permits plus tags, and rejects incomplete/multiple addresses, malformed domain labels, repeated local-part dots, overlength values, and control/header-injection characters. It does not guess corrections or verify mailbox ownership/existence. Visitors see an inline error, an accessible invalid state, and focus on the email field before a send attempt. Invalid email API requests return HTTP 400 with `field: email` before Turnstile, database writes, or email sending. Non-JSON/server and uncertain network failures display a safe retry/contact message without clearing the form.
+
+Change `CONTACT_RECIPIENT_EMAIL` in Wrangler configuration when temporary routing is over. Setting this variable does not grant admin access, change the public contact address, or change the verified sending domain. Add **bcharles4supervisor.com** (and `www` if served) to the existing Turnstile widget hostname allowlist before the live form test. Apply the database migration and Access setup above before testing the two admin pages.
