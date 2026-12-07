@@ -4,7 +4,7 @@ Responsive campaign website for Dr. Bridget Charles, candidate for Hanover Count
 
 ## Development
 
-Use Node.js 22 or newer:
+Use Node.js 22.17 or newer (the tests use the built-in SQLite module):
 
 ```sh
 npm ci
@@ -12,15 +12,15 @@ npm test
 npm run dev
 ```
 
-`npm run build` copies only public files into `dist/`. The Worker serves `/api/contact` and `/api/contact/config`; all other requests use the static asset binding. Do not deploy the repository root as public assets because it includes server source and development files.
+`npm run build` copies only public files into `dist/`. The Worker serves the contact API, private `/admin` pages, reporting APIs, and `/api/traffic`; public assets use the static asset binding. Do not deploy the repository root as public assets because it includes server source and development files.
 
 ## Contact form
 
-Visitors can share a concern, volunteer, or request campaign updates. Concerns require a message. Update requests require separate email permission. Submission records, including that permission, are emailed to **bc4supervisor@gmail.com**. This does not create a mailing list or send recurring campaign updates automatically.
+Visitors can share a concern, volunteer, or request campaign updates. Concerns require a message. Update requests require separate email permission. Submission records, including that permission, are emailed to **bc4supervisor@gmail.com**. With the admin database configured, explicit campaign update requests are also saved to the subscriber list. Concerns and volunteer requests are never subscribed automatically. This site does not send recurring campaign updates.
 
 The server validates request origin, size, fields, consent, and Turnstile hostname/action before calling Resend. Each accepted request sends a campaign notification with the visitor as Reply-To, then a plain-text confirmation with the campaign as Reply-To. The reply does not repeat visitor-supplied content. No contact details are written to application logs.
 
-The UI shows success only when Resend accepts the campaign notification. Provider acceptance does not prove inbox delivery; check Resend delivery events during the live test. If only the confirmation fails, the visitor is told the campaign received the request and not to resubmit. If a network failure makes delivery uncertain, the UI asks visitors to contact the campaign before retrying.
+For concerns and volunteer requests, the UI shows success only when Resend accepts the campaign notification. For campaign update sign-ups, success requires durable subscriber storage; email notification failure does not erase an accepted subscription or ask the resident to sign up again. Provider acceptance does not prove inbox delivery; check Resend delivery events during the live test. If only the confirmation fails, the visitor is told the campaign received the request and not to resubmit. If a network failure makes delivery uncertain, the UI asks visitors to contact the campaign before retrying.
 
 Until runtime configuration is complete, the form stays hidden and the direct email remains available. There is no development bypass for server-side spam checks.
 
@@ -49,3 +49,39 @@ For local development, put the same values in a gitignored `.dev.vars` file. Tur
 The biography opens with the supplied Rockville and government-service statement. The mission reproduces the supplied copy. Seven priority cards cover schools, farmland, growth, spending, emergency response, broadband, and public input. Official Virginia voter information remains linked.
 
 The candidate portrait is the supplied `DrBree.JPG`; see [ASSET_CREDITS.md](ASSET_CREDITS.md). Biographical background comes from [B3U](https://b3unstoppable.net/about/). Campaign committee details and any required authorization wording must be supplied by the campaign; they are not invented here.
+
+
+## Campaign admin — two pages only
+
+`/admin` opens **Traffic Analytics** and **Subscribers** in a shared responsive shell. The design uses the campaign's navy, gold, typography, star motif, and Dr. Bridget Charles identity. No B3U branding or other admin modules are included.
+
+- **Traffic Analytics**: real daily page-view counts, 7/30-day periods, daily average, top pages, accessible daily totals, and refresh. This is currently a single-page site, so `/` is its only tracked page. Counts start after database setup and deployment. Reloads count; these are not unique-visitor counts, and browser privacy preferences are respected. IP addresses, visitor cookies, user agents, query strings, and personal details are not collected by this tracker.
+- **Subscribers**: explicit update sign-ups, name/email search, 25-row pagination, and CSV download of the **complete matching list**, including the original sign-up timestamp and consent version. Names and email addresses remain private. Export records the administrator identity and timestamp in Worker logs, without subscriber contents. CSV cells are escaped and spreadsheet formula prefixes are neutralized.
+
+Earlier update requests existed only as campaign emails. They are not retroactively imported, and unrelated contact or volunteer submissions never appear in the subscriber list. Duplicate sign-ups are normalized by email and keep the original consent record. The pages have no subscriber editing, sending, inbox, or campaign content controls. Requests to stop receiving updates go to the campaign email; the campaign must remove those addresses from its stored/exported list and any external sending service before sending further updates.
+
+### One-time Cloudflare setup
+
+1. Authenticate Wrangler to the existing campaign Cloudflare account. Create a dedicated database and let Wrangler add the real binding/ID to `wrangler.jsonc`:
+
+   ```sh
+   npx wrangler d1 create boardofsupers-admin --binding CAMPAIGN_DB --update-config
+   npx wrangler d1 migrations apply boardofsupers-admin --remote
+   ```
+
+   The SQL migration is in `migrations/0001_campaign_admin.sql`. Keep the resulting `d1_databases` entry in deployment configuration. Use `--local` instead of `--remote` for a local database. No production database ID is invented in this repository; until this step, the admin APIs report unavailable and contact requests for concerns/volunteering continue to work. The update sign-up option is disabled until a database binding exists.
+
+2. Create one **self-hosted Cloudflare Access application** for the campaign hostname with these application paths: `/admin/analytics`, `/admin/subscribers`, and `/api/admin/*`. Include trailing slash variants when entering the path rules. Keep `/admin` and `/admin/login` public so the campaign-branded sign-in page can load. Configure its Allow policy for the specific campaign administrators' email addresses, using Google or email one-time PIN as desired. Do not protect the public contact form or `/api/traffic` with Access. Use the **same application audience** for both the admin pages and API paths.
+3. Add the following non-secret Worker values to `vars` in `wrangler.jsonc`, and also to a gitignored `.dev.vars` for local development (see `.dev.vars.example`). Keeping them in Wrangler configuration preserves them on later deployments:
+
+   | Variable | Required value |
+   | --- | --- |
+   | `CF_ACCESS_TEAM_DOMAIN` | The actual team hostname, such as `your-team.cloudflareaccess.com` |
+   | `CF_ACCESS_AUD` | That Access application's audience (AUD) tag |
+   | `ADMIN_EMAILS` | Comma-separated email allowlist matching the Access policy |
+
+   Start with the approved campaign administrator(s), such as `bc4supervisor@gmail.com` if authorized. Neither a plain email header nor an unverified JWT grants access. The Worker checks the Access RSA signature, trusted issuer, audience, expiry, and email allowlist on every admin page/API request. Missing configuration denies data access. There is no development auth bypass. Local full-page tests can use locally signed test identities and mock certificates outside production code, as the test suite does.
+4. Run `npm test`, `npm run build`, and `npx wrangler deploy --dry-run`. Apply the remote migration **before** deploying the new Worker. Then run `npm run deploy` when the existing domain and configuration are ready.
+5. Test production sign-in, sign-out, denied email addresses, expired sessions, both pages on desktop/mobile, and a consented update sign-up. Verify the new record appears in CSV and unrelated requests do not. Open the public page and confirm the daily view count changes. Check initial empty states before any production sign-ups or traffic are collected.
+
+All admin responses are private/no-store. Read-only reporting/export endpoints validate authentication independently of the edge application. The asset build includes only public files; Worker source, migrations, tests, and configuration are not served as assets. Only the two admin pages and essential sign-in/account controls are exposed.

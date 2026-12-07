@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { database } from '../test-support/database.js';
 import worker, { handleRequest } from '../src/worker.js';
 const env = { RESEND_API_KEY: 'test-key', MAIL_FROM: 'Campaign <campaign@example.com>', TURNSTILE_SITE_KEY: 'site-key', TURNSTILE_SECRET_KEY: 'secret-key', CAMPAIGN_EMAIL: 'bc4supervisor@gmail.com', ASSETS: { fetch: async () => new Response('asset') } };
 const valid = { name: 'Test Resident', email: 'resident@example.com', interest: 'concern', message: 'Please review road capacity.', consent: true, updatesConsent: false, token: 'challenge', website: '' };
@@ -27,7 +28,7 @@ test('campaign notification and reply use separate recipients and reply-to addre
 test('volunteer and update requests work; explicit update permission is required', async () => {
  for (const interest of ['volunteer', 'updates']) {
   const mock = provider();
-  const response = await handleRequest(request({ ...valid, interest, message: '', updatesConsent: interest === 'updates' }), env, mock.fetcher);
+  const response = await handleRequest(request({ ...valid, interest, message: '', updatesConsent: interest === 'updates' }), { ...env, CAMPAIGN_DB: database() }, mock.fetcher);
   assert.equal(response.status, 200);assert(mock.calls[1].data.text.includes(interest === 'updates' ? 'permission: Yes' : 'permission: No'));
  }
  assert.equal((await handleRequest(request({ ...valid, interest: 'updates', updatesConsent: false }), env, () => assert.fail())).status, 400);
@@ -47,11 +48,11 @@ test('rejects foreign origins, absent origins, wrong methods, and oversized requ
 });
 test('fails closed when delivery or security is unconfigured; config exposes no secrets', async () => {
  const response = await handleRequest(new Request('https://campaign.example/api/contact/config'), env);
- assert.deepEqual(await response.json(), { available: true, siteKey: 'site-key' });
+ assert.deepEqual(await response.json(), { available: true, siteKey: 'site-key', updatesAvailable: false });
  const missing = { ...env, RESEND_API_KEY: '' };
  assert.equal((await handleRequest(request(), missing)).status, 503);
  const config = await handleRequest(new Request('https://campaign.example/api/contact/config'), missing);
- assert.deepEqual(await config.json(), { available: false, siteKey: null });
+ assert.deepEqual(await config.json(), { available: false, siteKey: null, updatesAvailable: false });
 });
 test('invalid, wrong-host and wrong-action challenges cannot send email', async () => {
  for (const challenge of [{ success: false }, { hostname: 'other.example' }, { action: 'other' }]) {
@@ -75,4 +76,40 @@ test('Cloudflare entrypoint does not use its execution context as a fetch functi
 test('unknown API paths return JSON 404; public pages use asset binding', async () => {
  assert.equal((await handleRequest(new Request('https://campaign.example/api/missing'), env)).status, 404);
  assert.equal(await (await handleRequest(new Request('https://campaign.example/'), env)).text(), 'asset');
+});
+
+test('only explicitly consented update requests persist; normalized duplicates keep original consent', async () => {
+ const db = database(); const configured = { ...env, CAMPAIGN_DB: db };
+ for (const interest of ['concern', 'volunteer', 'updates']) {
+  const response = await handleRequest(request({ ...valid, interest, email: 'Resident@Example.com', updatesConsent: interest === 'updates' }), configured, provider().fetcher);
+  assert.equal(response.status, 200);
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM subscribers').get().total, interest === 'updates' ? 1 : 0);
+ }
+ const original = db.sqlite.prepare('SELECT * FROM subscribers').get();
+ assert.equal(original.email, 'resident@example.com');
+ assert.equal(original.consent_version, 'campaign-updates-v1');
+ await handleRequest(request({ ...valid, interest: 'updates', updatesConsent: true, name: 'Changed' }), configured, provider().fetcher);
+ assert.deepEqual(db.sqlite.prepare('SELECT * FROM subscribers').get(), original);
+ db.sqlite.close();
+});
+test('invalid security or consent cannot persist subscribers', async () => {
+ const db = database(); const configured = { ...env, CAMPAIGN_DB: db };
+ const data = { ...valid, interest: 'updates', updatesConsent: true };
+ assert.equal((await handleRequest(request({ ...data, updatesConsent: false }), configured, provider().fetcher)).status, 400);
+ assert.equal((await handleRequest(request(data), configured, provider({ challenge: { success: false } }).fetcher)).status, 400);
+ assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM subscribers').get().total, 0);
+ db.sqlite.close();
+});
+test('update storage must succeed; notification failures do not undo a stored sign-up', async () => {
+ const data = { ...valid, interest: 'updates', updatesConsent: true };
+ assert.equal((await handleRequest(request(data), env, () => assert.fail())).status, 503);
+ const db = database();
+ const response = await handleRequest(request(data), { ...env, CAMPAIGN_DB: db }, provider({ campaignFail: true, replyFail: true }).fetcher);
+ assert.deepEqual(await response.json(), { ok: true, autoReplySent: false, subscribed: true });
+ assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS total FROM subscribers').get().total, 1);
+ db.sqlite.exec('DROP TABLE subscribers');
+ const failed = provider();
+ assert.equal((await handleRequest(request(data), { ...env, CAMPAIGN_DB: db }, failed.fetcher)).status, 503);
+ assert.equal(failed.calls.length, 1);
+ db.sqlite.close();
 });

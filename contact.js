@@ -32,6 +32,7 @@
       if (!response.ok) throw new Error('configuration');
       const config = await response.json();
       if (!config.available || !config.siteKey) throw new Error('configuration');
+      interest.querySelector('[value="updates"]').disabled = !config.updatesAvailable;
       await loadTurnstile();
       form.hidden = false;
       widget = window.turnstile.render('#contact-challenge', {
@@ -59,7 +60,7 @@
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || 'We could not confirm your submission. Please email the campaign.');
       form.reset(); selectionChanged();
-      status.textContent = result.autoReplySent ? 'Thank you. Your request has been sent to the campaign, and a confirmation email is on its way. Please check your spam folder too.' : 'Thank you. Your request has been sent to the campaign, but the confirmation email could not be sent. You do not need to submit again.';
+      status.textContent = result.subscribed ? 'Thank you. You are subscribed to campaign updates. You can email the campaign at any time to stop receiving them.' : result.autoReplySent ? 'Thank you. Your request has been sent to the campaign, and a confirmation email is on its way. Please check your spam folder too.' : 'Thank you. Your request has been sent to the campaign, but the confirmation email could not be sent. You do not need to submit again.';
     } catch (error) {
       status.textContent = error.name === 'TimeoutError' || error instanceof TypeError ? 'We could not confirm whether your request was received. Please email bc4supervisor@gmail.com before submitting again.' : error.message;
     } finally {

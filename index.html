@@ -47,7 +47,7 @@
 <div class="contact-trap" aria-hidden="true"><label for="contact-website">Leave this field blank</label><input id="contact-website" name="website" tabindex="-1" autocomplete="off"></div>
 <label class="contact-check"><input type="checkbox" name="consent" required><span>I agree that the campaign may use my information to respond to this request.</span></label>
 <label class="contact-check" id="updates-permission" hidden><input type="checkbox" name="updatesConsent"><span>I’d like to receive campaign updates by email. I can ask to stop receiving them at any time.</span></label>
-<p class="contact-privacy">Your information will be emailed to the campaign and processed by our email and security providers. Sharing a concern or volunteering does not subscribe you to updates. Please do not include sensitive personal information.</p>
+<p class="contact-privacy">Your information will be emailed to the campaign and processed by our email and security providers. If you request campaign updates and give email permission, your name and email will also be saved to the campaign subscriber list. Sharing a concern or volunteering does not subscribe you to updates. Please do not include sensitive personal information.</p>
 <div id="contact-challenge"></div><button class="btn gold" id="contact-submit" type="submit" disabled>Send concern</button>
 </div></form><p id="contact-status" role="status" aria-live="polite">Email the campaign directly, or use the form when available.</p>
 <noscript><p>To use the form, enable JavaScript. You can also email the campaign directly.</p></noscript>
@@ -59,5 +59,6 @@
 const menu=document.querySelector('.menu');const links=document.querySelector('.links');menu.addEventListener('click',()=>{const open=menu.getAttribute('aria-expanded')!=='true';menu.setAttribute('aria-expanded',String(open));links.classList.toggle('open',open);menu.textContent=open?'Close':'Menu'});links.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>{menu.setAttribute('aria-expanded','false');links.classList.remove('open');menu.textContent='Menu'}));document.addEventListener('keydown',e=>{if(e.key==='Escape'&&menu.getAttribute('aria-expanded')==='true'){menu.setAttribute('aria-expanded','false');links.classList.remove('open');menu.textContent='Menu';menu.focus()}});
 </script>
 <script src="contact.js" defer></script>
+<script src="traffic.js" defer></script>
 </body>
 </html>
