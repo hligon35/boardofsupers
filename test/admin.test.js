@@ -106,3 +106,22 @@ test('missing storage and failed queries return recoverable errors', async () =>
  assert.equal((await adminApi(request('/api/admin/subscribers'), { CAMPAIGN_DB: broken }, claims)).status, 503);
  assert.equal((await adminApi(request('/api/admin/subscribers/export'), { CAMPAIGN_DB: broken }, claims)).status, 503);
 });
+
+test('admin CSP permits the Cloudflare beacon and collector while retaining strict script restrictions', async () => {
+ for (const path of ['/admin/login', '/admin/analytics', '/admin/subscribers']) {
+  const response = await handleRequest(request(path), env, keys);
+  assert.equal(response.status, path === '/admin/login' ? 302 : 200);
+  if (response.status === 302) continue;
+  const directives = Object.fromEntries(response.headers.get('Content-Security-Policy').split(';').map(value => value.trim().split(/\s+/)).filter(parts => parts[0]).map(([name, ...sources]) => [name, sources]));
+  assert.deepEqual(directives['script-src'], ["'self'", 'https://static.cloudflareinsights.com']);
+  assert.deepEqual(directives['connect-src'], ["'self'", 'https://cloudflareinsights.com']);
+  assert.deepEqual(directives['default-src'], ["'self'"]);
+  assert.deepEqual(directives['frame-ancestors'], ["'none'"]);
+  assert(!directives['script-src'].some(source => /unsafe|\*/.test(source)));
+ }
+ // The public sign-in page receives the same policy before authentication.
+ const login = await handleRequest(new Request(origin + '/admin/login'), env, keys);
+ assert.equal(login.status, 200);
+ assert.match(login.headers.get('Content-Security-Policy'), /script-src 'self' https:\/\/static\.cloudflareinsights\.com;/);
+ assert.match(login.headers.get('Content-Security-Policy'), /connect-src 'self' https:\/\/cloudflareinsights\.com;/);
+});
