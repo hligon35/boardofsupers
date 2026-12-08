@@ -61,7 +61,7 @@ test('exactly two branded admin navigation pages, private caching, valid sign-ou
  const logout = await handleRequest(request('/api/admin/logout', ''), env, keys);
  assert.match(logout.headers.get('Set-Cookie'), /Max-Age=0/); assert.equal(new URL(logout.headers.get('Location')).hostname, env.CF_ACCESS_TEAM_DOMAIN);
  const loginUrl = new URL(accessLoginUrl(origin, accessConfig(env)));
- assert.equal(loginUrl.pathname, '/cdn-cgi/access/login/campaign.example'); assert.equal(loginUrl.searchParams.get('kid'), env.CF_ACCESS_AUD); assert.equal(loginUrl.searchParams.get('redirect_url'), '/admin/analytics');
+ assert.equal(loginUrl.href, `${origin}/admin/analytics`); assert.equal(accessLoginUrl(origin, null), '');
  assert.doesNotMatch(renderAdminPage('login'), /Traffic Analytics|Subscribers/);
 });
 test('subscriber search, literal wildcards and pagination query the real schema', async () => {
