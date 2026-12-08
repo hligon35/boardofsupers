@@ -3,6 +3,7 @@
   "name": "boardofsupers",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-04",
+  "keep_vars": true,
   "routes": [
     { "pattern": "bcharles4supervisor.com", "custom_domain": true },
     { "pattern": "www.bcharles4supervisor.com", "custom_domain": true }
@@ -12,8 +13,10 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api/*", "/admin", "/admin/*"]
   },
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["campaign@bcharles4supervisor.com"] }],
   "vars": {
     "CAMPAIGN_EMAIL": "bc4supervisor@gmail.com",
-    "CONTACT_RECIPIENT_EMAIL": "hligon@getsparqd.com"
+    "CONTACT_RECIPIENT_EMAIL": "bc4supervisor@gmail.com",
+    "MAIL_FROM": "campaign@bcharles4supervisor.com"
   }
 }

@@ -2,7 +2,7 @@ import { accessConfig, accessLoginUrl, authenticateAdmin } from './admin-auth.js
 import { adminApi, json as adminJson, saveSubscriber, trackPageView } from './admin-api.js';
 import { renderAdminPage } from './admin-page.js';
 import { normalizeEmail } from '../email-validation.js';
-import { SITE_ORIGIN, CAMPAIGN_EMAIL, CONTACT_RECIPIENT_EMAIL, canonicalRedirect } from './site-config.js';
+import { SITE_ORIGIN, CAMPAIGN_EMAIL, CONTACT_RECIPIENT_EMAIL, MAIL_FROM, canonicalRedirect } from './site-config.js';
 
 const interests = {
   concern: 'Share a concern',
@@ -12,7 +12,7 @@ const interests = {
 const json = (body, status = 200) => Response.json(body, {
   status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' },
 });
-const ready = env => Boolean(env.RESEND_API_KEY && env.MAIL_FROM && env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY && normalizeEmail(env.CONTACT_RECIPIENT_EMAIL || CONTACT_RECIPIENT_EMAIL));
+const ready = env => Boolean(typeof env.EMAIL?.send === 'function' && normalizeEmail(env.MAIL_FROM || MAIL_FROM) && normalizeEmail(env.CAMPAIGN_EMAIL || CAMPAIGN_EMAIL) && env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY && normalizeEmail(env.CONTACT_RECIPIENT_EMAIL || CONTACT_RECIPIENT_EMAIL));
 async function readBody(request) {
   const reader = request.body?.getReader();
   if (!reader) throw new Error('body');
@@ -28,14 +28,12 @@ async function readBody(request) {
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
   return JSON.parse(new TextDecoder().decode(bytes));
 }
-async function sendMail(env, email, fetcher) {
-  const response = await fetcher('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: env.MAIL_FROM, ...email }),
-    signal: AbortSignal.timeout(12000),
+async function sendMail(env, email) {
+  const result = await env.EMAIL.send({
+    from: { email: normalizeEmail(env.MAIL_FROM || MAIL_FROM), name: 'Dr. Bridget Charles Campaign' },
+    ...email,
   });
-  if (!response.ok || !(await response.json()).id) throw new Error('mail');
+  if (!result?.messageId) throw new Error('mail');
 }
 export async function handleRequest(request, env, fetcher = fetch) {
   const url = new URL(request.url);
@@ -89,7 +87,7 @@ export async function handleRequest(request, env, fetcher = fetch) {
   }
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
   if (request.headers.get('Origin') !== url.origin) return json({ error: 'Please submit from the campaign website.' }, 403);
-  if (!ready(env)) return json({ error: 'The form is temporarily unavailable. Please email bc4supervisor@gmail.com.' }, 503);
+  if (!ready(env)) return json({ error: 'The form is temporarily unavailable. Please try again later.' }, 503);
   if (!request.headers.get('Content-Type')?.startsWith('application/json')) return json({ error: 'Use a JSON request.' }, 415);
   let data;
   try { data = await readBody(request); } catch { return json({ error: 'Please check your submission. The request is invalid or too large.' }, 400); }
@@ -106,7 +104,7 @@ export async function handleRequest(request, env, fetcher = fetch) {
     return json({ error: 'Enter your name, a valid email, and a selection. Concerns need a message; update requests need permission to email you.' }, 400);
   }
   if (typeof data.token !== 'string' || !data.token || data.token.length > 2048) return json({ error: 'Please complete the security check.' }, 400);
-  if (interest === 'updates' && !env.CAMPAIGN_DB) return json({ error: 'Campaign update sign-up is temporarily unavailable. Please email the campaign.' }, 503);
+  if (interest === 'updates' && !env.CAMPAIGN_DB) return json({ error: 'Campaign update sign-up is temporarily unavailable. Please try again later.' }, 503);
   try {
     const verification = await fetcher('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -127,24 +125,24 @@ export async function handleRequest(request, env, fetcher = fetch) {
     }
   }
   const recipient = normalizeEmail(env.CONTACT_RECIPIENT_EMAIL || CONTACT_RECIPIENT_EMAIL);
-  const campaignEmail = env.CAMPAIGN_EMAIL || CAMPAIGN_EMAIL;
+  const campaignEmail = normalizeEmail(env.CAMPAIGN_EMAIL || CAMPAIGN_EMAIL);
   try {
     await sendMail(env, {
-      to: [recipient], reply_to: email,
+      to: [recipient], replyTo: email,
       subject: `Campaign website: ${interests[interest]}`,
       text: `Dr. Bridget Charles campaign website\n\nName: ${name}\nEmail: ${email}\nRequest: ${interests[interest]}\nCampaign updates permission: ${data.updatesConsent === true ? 'Yes' : 'No'}\nSubmitted: ${new Date().toISOString()}\n\n${message || '(No additional message)'}\n\n${interest === 'updates' ? 'This resident was saved to the campaign update subscriber list with explicit email permission.' : 'This request does not subscribe the resident to campaign updates.'}`,
-    }, fetcher);
+    });
   } catch {
     console.error('Campaign notification was not confirmed by the email provider.');
-    if (interest !== 'updates') return json({ error: 'We could not confirm your submission. Please email bc4supervisor@gmail.com.' }, 502);
+    if (interest !== 'updates') return json({ error: 'We could not confirm your submission. Please try again later.' }, 502);
   }
   let autoReplySent = false;
   try {
     await sendMail(env, {
-      to: [email], reply_to: campaignEmail,
+      to: [email], replyTo: campaignEmail,
       subject: 'Thank you for contacting Dr. Bridget Charles',
       text: `Thank you for contacting the campaign for Dr. Bridget Charles, candidate for Hanover County Board of Supervisors, South Anna District.\n\nWe received your request to ${interests[interest].toLowerCase()}. ${interest === 'updates' ? 'You are subscribed to campaign updates. Reply to this email if you would like to stop receiving updates.' : 'The campaign team will review your message.'}\n\nThis is an automatic confirmation. You can reply to this email to reach the campaign at ${campaignEmail}.\n\nDr. Bridget Charles Campaign\nEvery resident. Every voice.`,
-    }, fetcher);
+    });
     autoReplySent = true;
   } catch { console.error('Campaign request accepted; automatic reply was not confirmed by the email provider.'); }
   return json({ ok: true, autoReplySent, ...(interest === 'updates' ? { subscribed: true } : {}) });
