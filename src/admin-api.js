@@ -15,7 +15,7 @@ export function subscriberSearch(url) {
 }
 export async function saveSubscriber(db, { name, email }) {
   await db.prepare(`INSERT INTO subscribers (email, name, subscribed_at) VALUES (?, ?, ?)
-    ON CONFLICT(email) DO NOTHING`).bind(email.trim().toLowerCase(), name, new Date().toISOString()).run();
+    ON CONFLICT(email) DO UPDATE SET name = excluded.name, subscribed_at = excluded.subscribed_at, unsubscribed_at = NULL WHERE subscribers.unsubscribed_at IS NOT NULL`).bind(email.trim().toLowerCase(), name, new Date().toISOString()).run();
 }
 export async function adminApi(request, env, identity) {
   const url = new URL(request.url);
@@ -34,7 +34,7 @@ export async function adminApi(request, env, identity) {
       return json({ days, start, daily: daily.results, pages: pages.results, total: daily.results.reduce((sum, row) => sum + row.views, 0) });
     }
     const { pattern } = subscriberSearch(url);
-    const where = "WHERE (email LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\')";
+    const where = "WHERE unsubscribed_at IS NULL AND (email LIKE ? ESCAPE '\\' OR name LIKE ? ESCAPE '\\')";
     if (url.pathname.endsWith('/export')) {
       const snapshot = await env.CAMPAIGN_DB.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM subscribers').first();
       console.info(JSON.stringify({ event: 'campaign_subscribers_export', actor: identity.email, at: new Date().toISOString() }));

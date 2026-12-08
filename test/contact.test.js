@@ -2,12 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { database } from '../test-support/database.js';
 import worker, { handleRequest } from '../src/worker.js';
-const env = { EMAIL: { send: async () => assert.fail('Unexpected email delivery') }, MAIL_FROM: 'campaign@bcharles4supervisor.com', TURNSTILE_SITE_KEY: 'site-key', TURNSTILE_SECRET_KEY: 'secret-key', CAMPAIGN_EMAIL: 'bc4supervisor@gmail.com', CONTACT_RECIPIENT_EMAIL: 'bc4supervisor@gmail.com', ASSETS: { fetch: async () => new Response('asset') } };
+const env = { CAMPAIGN_DB: database(), CONTACT_LIMIT: { limit: async () => ({ success: true }) }, RECIPIENT_LIMIT: { limit: async () => ({ success: true }) }, EMAIL: { send: async () => assert.fail('Unexpected email delivery') }, MAIL_FROM: 'campaign@bcharles4supervisor.com', TURNSTILE_SITE_KEY: 'site-key', TURNSTILE_SECRET_KEY: 'secret-key', CAMPAIGN_EMAIL: 'campaign-inbox@example.com', CONTACT_RECIPIENT_EMAIL: 'campaign-inbox@example.com', ASSETS: { fetch: async () => new Response('asset') } };
 const valid = { name: 'Test Resident', email: 'resident@example.com', interest: 'concern', message: 'Please review road capacity.', consent: true, updatesConsent: false, token: 'challenge', website: '' };
-const request = (data = valid, headers = {}) => new Request('https://campaign.example/api/contact', { method: 'POST', headers: { Origin: 'https://campaign.example', 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(data) });
+const request = (data = valid, headers = {}) => new Request('https://campaign.example/api/contact', { method: 'POST', headers: { 'CF-Connecting-IP': '192.0.2.1', Origin: 'https://campaign.example', 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(data) });
 // Bind each test's mock mail provider independently from its Turnstile fetcher.
-function runRequest(request, settings, fetcher) {
- return handleRequest(request, fetcher?.emailBinding ? { ...settings, EMAIL: fetcher.emailBinding } : settings, fetcher);
+async function runRequest(request, settings, fetcher) {
+ const temporary = settings.CAMPAIGN_DB === env.CAMPAIGN_DB ? database() : null;
+ const configured = { ...settings, ...(temporary ? { CAMPAIGN_DB: temporary } : {}), ...(fetcher?.emailBinding ? { EMAIL: fetcher.emailBinding } : {}) };
+ try { return await handleRequest(request, configured, fetcher); }
+ finally { temporary?.sqlite.close(); }
 }
 function provider({ challenge = {}, campaignFail = false, replyFail = false, missingReceipt = false } = {}) {
  const calls = [];
@@ -57,11 +60,11 @@ test('rejects foreign origins, absent origins, wrong methods, and oversized requ
 });
 test('fails closed when delivery or security is unconfigured; config exposes no secrets', async () => {
  const response = await runRequest(new Request('https://campaign.example/api/contact/config'), env);
- assert.deepEqual(await response.json(), { available: true, siteKey: 'site-key', updatesAvailable: false });
+ assert.deepEqual(await response.json(), { available: true, siteKey: 'site-key', updatesAvailable: true });
  const missing = { ...env, EMAIL: undefined };
  assert.equal((await runRequest(request(), missing)).status, 503);
  const config = await runRequest(new Request('https://campaign.example/api/contact/config'), missing);
- assert.deepEqual(await config.json(), { available: false, siteKey: null, updatesAvailable: false });
+ assert.deepEqual(await config.json(), { available: false, siteKey: null, updatesAvailable: true });
 });
 test('invalid, wrong-host and wrong-action challenges cannot send email', async () => {
  for (const challenge of [{ success: false }, { hostname: 'other.example' }, { action: 'other' }]) {
@@ -111,7 +114,7 @@ test('invalid security or consent cannot persist subscribers', async () => {
 });
 test('update storage must succeed; notification failures do not undo a stored sign-up', async () => {
  const data = { ...valid, interest: 'updates', updatesConsent: true };
- assert.equal((await runRequest(request(data), env, () => assert.fail())).status, 503);
+ assert.equal((await runRequest(request(data), { ...env, CAMPAIGN_DB: undefined }, () => assert.fail())).status, 503);
  const db = database();
  const response = await runRequest(request(data), { ...env, CAMPAIGN_DB: db }, provider({ campaignFail: true, replyFail: true }).fetcher);
  assert.deepEqual(await response.json(), { ok: true, autoReplySent: false, subscribed: true });
@@ -130,15 +133,16 @@ test('malformed emails return a field error before Turnstile, storage or mail', 
   assert.equal((await response.json()).field, 'email');
  }
 });
-test('valid addresses normalize spaces/domain, preserve plus tags and route to the campaign Gmail inbox', async () => {
+test('valid addresses normalize spaces/domain, preserve plus tags and use private runtime routing', async () => {
  const mock = provider();
- const response = await runRequest(request({ ...valid, email: ' Resident+Roads@EXAMPLE.COM ' }), { ...env, CONTACT_RECIPIENT_EMAIL: undefined }, mock.fetcher);
+ const response = await runRequest(request({ ...valid, email: ' Resident+Roads@EXAMPLE.COM ' }), env, mock.fetcher);
  assert.equal(response.status, 200);
- assert.deepEqual(mock.calls[1].data.to, ['bc4supervisor@gmail.com']);
+ assert.deepEqual(mock.calls[1].data.to, [env.CONTACT_RECIPIENT_EMAIL]);
  assert.equal(mock.calls[1].data.replyTo, 'Resident+Roads@example.com');
  assert.deepEqual(mock.calls[2].data.to, ['Resident+Roads@example.com']);
- assert.equal(mock.calls[2].data.replyTo, 'bc4supervisor@gmail.com');
+ assert.equal(mock.calls[2].data.replyTo, env.CAMPAIGN_EMAIL);
  assert.equal(mock.calls[1].data.from.email, env.MAIL_FROM);
+ assert.equal((await runRequest(request(), { ...env, CONTACT_RECIPIENT_EMAIL: undefined }, mock.fetcher)).status, 503);
 });
 
 test('each required configuration value fails closed without revealing addresses', async () => {
@@ -157,6 +161,6 @@ test('public assets do not publish the campaign Gmail address', async () => {
  const { readFile } = await import('node:fs/promises');
  for (const path of ['index.html', 'contact.js']) {
   const source = await readFile(new URL('../' + path, import.meta.url), 'utf8');
-  assert(!source.includes('bc4supervisor@gmail.com'), path);
+  assert(!source.includes('@gmail.com'), path);
  }
 });

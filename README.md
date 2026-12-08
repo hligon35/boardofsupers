@@ -16,7 +16,7 @@ npm run dev
 
 ## Contact form
 
-Visitors can share a concern, volunteer, or request campaign updates. Concerns require a message. Update requests require separate email permission. Cloudflare Email Service delivers submissions to **bc4supervisor@gmail.com** through `CONTACT_RECIPIENT_EMAIL`, and sends a confirmation to the visitor. The Gmail address is private server configuration; it is not displayed on the website or returned in public API errors. Confirmations use the campaign Gmail address as Reply-To, so residents can reply to reach the team.
+Visitors can share a concern, volunteer, or request campaign updates. Concerns require a message. Update requests require separate email permission. Cloudflare Email Service delivers submissions to the private campaign inbox through `CONTACT_RECIPIENT_EMAIL`, and sends a confirmation to the visitor. The Gmail address is private server configuration; it is not displayed on the website or returned in public API errors. Confirmations use the campaign Gmail address as Reply-To, so residents can reply to reach the team.
 
 The server validates email format, origin, size, fields, consent, and Turnstile hostname/action before sending. Notifications use the validated visitor email as Reply-To. Confirmations do not repeat visitor-supplied content. No contact details are written to application logs. Concerns and volunteers are never subscribed automatically; explicit update requests are saved only when the admin database is configured. This site does not send recurring newsletters.
 
@@ -34,13 +34,22 @@ For concerns and volunteers, success requires Cloudflare acceptance of the notif
 | `MAIL_FROM` | `campaign@bcharles4supervisor.com` (onboarded Cloudflare sender) |
 | `TURNSTILE_SITE_KEY` | Existing widget's public site key |
 | `TURNSTILE_SECRET_KEY` | Existing widget's encrypted secret |
-| `CAMPAIGN_EMAIL` | `bc4supervisor@gmail.com` (private confirmation Reply-To) |
-| `CONTACT_RECIPIENT_EMAIL` | `bc4supervisor@gmail.com` (private submission destination) |
+| `CAMPAIGN_EMAIL` | Private campaign mailbox (set in Cloudflare runtime variables) |
+| `CONTACT_RECIPIENT_EMAIL` | Private campaign mailbox (set in Cloudflare runtime variables) |
 
-The form requires the `EMAIL.send` binding, valid sender/recipient/Reply-To addresses, and both Turnstile settings. `keep_vars: true` preserves dashboard-created non-secret runtime settings during subsequent deployments; values explicitly listed in `vars` still come from the file. Secrets remain managed in Cloudflare. For local development use a gitignored `.dev.vars`; local email simulation does not deliver messages. Never use dummy Turnstile keys in production.
+The form requires `EMAIL.send`, `CAMPAIGN_DB`, both rate-limit bindings, valid sender/recipient/Reply-To addresses, and both Turnstile settings. Missing protection or storage fails closed rather than sending without limits. `keep_vars: true` preserves dashboard-created non-secret runtime settings during subsequent deployments; values explicitly listed in `vars` still come from the file. Private inbox addresses are intentionally absent from source defaults and Wrangler vars; preserve their existing Cloudflare runtime values. Secrets remain managed in Cloudflare. For local development use a gitignored `.dev.vars`; local email simulation does not deliver messages. Never use dummy Turnstile keys in production.
 
 5. Run `npm ci`, `npm test`, and `npm run deploy`. Cloudflare Git build command: `npm run build`; deploy command: `npx wrangler deploy`.
 6. Submit a real form test from production. Verify the notification reaches the Gmail inbox, its Reply button addresses the visitor, and the visitor receives a confirmation whose Reply button addresses the campaign. Check Cloudflare Email Sending activity and spam folders. Also test invalid addresses, consent, security failure and mobile layout.
+
+## Rate limits and unsubscribe behavior
+
+- Cloudflare edge limit: **5 contact attempts per IP per 60 seconds** before validation/Turnstile. Only Cloudflare's `CF-Connecting-IP` is used; client-supplied forwarded headers cannot select the key. IPs are hashed before use and are not stored in campaign tables.
+- Recipient edge limit: **1 accepted attempt per email per 60 seconds**, after a successful Turnstile check. Edge counters are approximate and scoped to each Cloudflare location.
+- Durable D1 reservations: **3 submissions per recipient per UTC day** and **450 submissions per campaign per UTC day** across locations. Each submission sends at most two emails (900 total/day). Atomic conditional increments enforce the caps even across concurrent requests. Failures still consume a reservation conservatively; quota rows expire and are cleaned on later submissions. Daily limits reset at midnight UTC; the 60-second edge window still applies.
+- Rejections return HTTP **429** with a `Retry-After` header; protection/storage failures return **503**. Subscriber writes and email sends cannot proceed after a rejection. Turnstile, consent and email validation remain required.
+- Every confirmation has navy/gold HTML and plain-text versions, a campaign website link and an unsubscribe link. No resident-provided content is reflected in confirmations. Cloudflare signs `List-Unsubscribe` and supports the `List-Unsubscribe-Post: List-Unsubscribe=One-Click` header.
+- Each unsubscribe token has 256 random bits; only its SHA-256 hash is stored. The URL contains no email address. Tokens remain valid so older emails can still opt out. GET/HEAD render a confirmation and never change consent; POST applies the preference idempotently, including RFC 8058 one-click POSTs. The unsubscribe page is private/no-store/noindex with no referrer or external resources. No login is required.
 
 ## Content and assets
 
@@ -56,18 +65,17 @@ The candidate portrait is the supplied `DrBree.JPG`; see [ASSET_CREDITS.md](ASSE
 - **Traffic Analytics**: real daily page-view counts, 7/30-day periods, daily average, top pages, accessible daily totals, and refresh. This is currently a single-page site, so `/` is its only tracked page. Counts start after database setup and deployment. Reloads count; these are not unique-visitor counts, and browser privacy preferences are respected. IP addresses, visitor cookies, user agents, query strings, and personal details are not collected by this tracker.
 - **Subscribers**: explicit update sign-ups, name/email search, 25-row pagination, and CSV download of the **complete matching list**, including the original sign-up timestamp and consent version. Names and email addresses remain private. Export records the administrator identity and timestamp in Worker logs, without subscriber contents. CSV cells are escaped and spreadsheet formula prefixes are neutralized.
 
-Earlier update requests existed only as campaign emails. They are not retroactively imported, and unrelated contact or volunteer submissions never appear in the subscriber list. Duplicate sign-ups are normalized by email and keep the original consent record. The pages have no subscriber editing, sending, inbox, or campaign content controls. Requests to stop receiving updates go to the campaign email; the campaign must remove those addresses from its stored/exported list and any external sending service before sending further updates.
+Earlier update requests existed only as campaign emails. They are not retroactively imported, and unrelated contact or volunteer submissions never appear in the subscriber list. Duplicate active sign-ups are normalized by email and keep the original consent record; an explicit new update request can reactivate an unsubscribed address with a new consent timestamp. The pages have no subscriber editing, sending, inbox, or campaign content controls. Unsubscribe links immediately mark the address unsubscribed. Subscriber searches and CSV exports include only active consented addresses. Existing CSV copies and any external sending service must also honor subsequent opt-outs; use a fresh export before sending. Request confirmations remain transactional and are sent only after a resident initiates a new request.
 
 ### One-time Cloudflare setup
 
-1. Authenticate Wrangler to the existing campaign Cloudflare account. Create a dedicated database and let Wrangler add the real binding/ID to `wrangler.jsonc`:
+1. Use the committed dedicated database `boardofsupers-campaign` with binding `CAMPAIGN_DB`. It was created in the campaign Cloudflare account and initialized with migrations `0001_campaign_admin.sql` and `0002_email_preferences.sql`. For subsequent schema updates:
 
    ```sh
-   npx wrangler d1 create boardofsupers-admin --binding CAMPAIGN_DB --update-config
-   npx wrangler d1 migrations apply boardofsupers-admin --remote
+   npx wrangler d1 migrations apply boardofsupers-campaign --remote
    ```
 
-   The SQL migration is in `migrations/0001_campaign_admin.sql`. Keep the resulting `d1_databases` entry in deployment configuration. Use `--local` instead of `--remote` for a local database. No production database ID is invented in this repository; until this step, the admin APIs report unavailable and contact requests for concerns/volunteering continue to work. The update sign-up option is disabled until a database binding exists.
+   For a fresh local database use `npx wrangler d1 migrations apply boardofsupers-campaign --local`. Apply migrations before deploying a Worker that uses new tables. Do not create a replacement production database or discard existing subscriber preferences.
 
 2. Create one **self-hosted Cloudflare Access application** for the campaign hostname with these application paths: `/admin/analytics`, `/admin/subscribers`, and `/api/admin/*`. Include trailing slash variants when entering the path rules. Keep `/admin` and `/admin/login` public so the campaign-branded sign-in page can load. Configure its Allow policy for the specific campaign administrators' email addresses, using Google or email one-time PIN as desired. Do not protect the public contact form or `/api/traffic` with Access. Use the **same application audience** for both the admin pages and API paths.
 3. Add the following non-secret Worker values to `vars` in `wrangler.jsonc`, and also to a gitignored `.dev.vars` for local development (see `.dev.vars.example`). Keeping them in Wrangler configuration preserves them on later deployments:
@@ -78,11 +86,11 @@ Earlier update requests existed only as campaign emails. They are not retroactiv
    | `CF_ACCESS_AUD` | That Access application's audience (AUD) tag |
    | `ADMIN_EMAILS` | Comma-separated email allowlist matching the Access policy |
 
-   Start with the approved campaign administrator(s), such as `bc4supervisor@gmail.com` if authorized. Neither a plain email header nor an unverified JWT grants access. The Worker checks the Access RSA signature, trusted issuer, audience, expiry, and email allowlist on every admin page/API request. Missing configuration denies data access. There is no development auth bypass. Local full-page tests can use locally signed test identities and mock certificates outside production code, as the test suite does.
+   Start with the approved campaign administrator(s), such as `approved-admin@example.com` if authorized. Neither a plain email header nor an unverified JWT grants access. The Worker checks the Access RSA signature, trusted issuer, audience, expiry, and email allowlist on every admin page/API request. Missing configuration denies data access. There is no development auth bypass. Local full-page tests can use locally signed test identities and mock certificates outside production code, as the test suite does.
 4. Run `npm test`, `npm run build`, and `npx wrangler deploy --dry-run`. Apply the remote migration **before** deploying the new Worker. Then run `npm run deploy` when the existing domain and configuration are ready.
 5. Test production sign-in, sign-out, denied email addresses, expired sessions, both pages on desktop/mobile, and a consented update sign-up. Verify the new record appears in CSV and unrelated requests do not. Open the public page and confirm the daily view count changes. Check initial empty states before any production sign-ups or traffic are collected.
 
-All admin responses are private/no-store. Read-only reporting/export endpoints validate authentication independently of the edge application. The asset build includes only public files; Worker source, migrations, tests, and configuration are not served as assets. Only the two admin pages and essential sign-in/account controls are exposed.
+All admin responses are private/no-store. Read-only reporting/export endpoints validate authentication independently of the edge application. Public assets use explicit CSP/security headers, revalidation for HTML, short script/style caching, and one-day portrait/favicon caching. Executable JavaScript is external so script CSP does not need unsafe-inline. Turnstile and Cloudflare analytics are explicitly permitted. Unknown public routes return real HTTP 404 responses. The asset build includes only public files; Worker source, migrations, tests, and configuration are not served as assets. Only the two admin pages and essential sign-in/account controls are exposed.
 
 
 ## Search and AI discovery — bcharles4supervisor.com
@@ -91,7 +99,7 @@ The canonical public URL is **https://bcharles4supervisor.com/**. Wrangler route
 
 The public HTML includes the campaign title/description, canonical URL, Open Graph and Twitter previews, the existing portrait and its dimensions, a branded favicon, direct font loading with preconnects, and a linked JSON-LD graph for Person, WebSite, WebPage, page sections, and ImageObject. Structured facts reflect the visible candidate/office/location information; they do not invent election dates, endorsements, social profiles, street addresses, or an elected position. Campaign messaging is unchanged.
 
-`robots.txt` permits public crawling (including search/AI search bots that obey the wildcard group) and excludes admin/API paths. `sitemap.xml` contains the single canonical page, with no private URLs or fragment-only entries. Admin/API responses have noindex headers. Preview/Workers hostnames receive noindex headers and a disallow-all robots file; the production sitemap and canonical URL continue to point to the real domain. Robots directives do not replace the existing admin authentication.
+`robots.txt` permits public crawling (including search/AI search bots that obey the wildcard group) and excludes admin/API paths. `sitemap.xml` contains the single canonical page, with no private URLs or fragment-only entries. Admin/API/unsubscribe responses have noindex headers; unsubscribe links are excluded from the sitemap and robots discovery. Preview/Workers hostnames receive noindex headers and a disallow-all robots file; the production sitemap and canonical URL continue to point to the real domain. Robots directives do not replace the existing admin authentication.
 
 Google's [AI search guidance](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) emphasizes normal SEO and accessible, accurate content. OpenAI's [crawler documentation](https://developers.openai.com/api/docs/bots) describes OAI-SearchBot's role in ChatGPT search. The site allows public search discovery without a special AI-only page or unsupported ranking promises. No crawler training preferences were changed.
 

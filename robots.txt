@@ -5,5 +5,6 @@ Allow: /
 Disallow: /admin$
 Disallow: /admin/
 Disallow: /api/
+Disallow: /unsubscribe
 
 Sitemap: https://bcharles4supervisor.com/sitemap.xml

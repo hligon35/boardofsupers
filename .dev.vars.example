@@ -2,6 +2,9 @@
 CF_ACCESS_TEAM_DOMAIN=your-team.cloudflareaccess.com
 CF_ACCESS_AUD=your-access-application-audience
 ADMIN_EMAILS=approved-admin@example.com
-CONTACT_RECIPIENT_EMAIL=hligon@getsparqd.com
-CAMPAIGN_EMAIL=bc4supervisor@gmail.com
-# Preserve the contact provider variables described in README.md.
+CONTACT_RECIPIENT_EMAIL=campaign-inbox@example.com
+CAMPAIGN_EMAIL=campaign-inbox@example.com
+MAIL_FROM=campaign@bcharles4supervisor.com
+TURNSTILE_SITE_KEY=your-widget-public-key
+TURNSTILE_SECRET_KEY=your-widget-secret
+# Email, D1, and rate-limit bindings come from wrangler.jsonc. Local email simulation does not send.

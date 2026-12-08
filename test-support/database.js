@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 export function database() {
   const sqlite = new DatabaseSync(':memory:');
   sqlite.exec(readFileSync(new URL('../migrations/0001_campaign_admin.sql', import.meta.url), 'utf8'));
+  sqlite.exec(readFileSync(new URL('../migrations/0002_email_preferences.sql', import.meta.url), 'utf8'));
   return {
     sqlite,
     prepare(sql) {
