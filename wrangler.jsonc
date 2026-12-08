@@ -3,6 +3,7 @@
   "name": "boardofsupers",
   "main": "src/worker.js",
   "compatibility_date": "2026-12-04",
+  "keep_vars": true,
   "routes": [
     { "pattern": "bcharles4supervisor.com", "custom_domain": true },
     { "pattern": "www.bcharles4supervisor.com", "custom_domain": true }

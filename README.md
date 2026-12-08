@@ -40,6 +40,10 @@ Until runtime configuration is complete, the form stays hidden and the direct em
 | `CAMPAIGN_EMAIL` | `bc4supervisor@gmail.com` (public campaign contact / confirmation Reply-To) |
 | `CONTACT_RECIPIENT_EMAIL` | `hligon@getsparqd.com` (temporary submission recipient, already in Wrangler vars) |
 
+The contact form is available only when **all four** runtime settings are present: `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `RESEND_API_KEY`, and `MAIL_FROM`. Turnstile keys by themselves do not enable delivery. Store `RESEND_API_KEY` and `TURNSTILE_SECRET_KEY` as encrypted secrets on the **boardofsupers production Worker**, rather than only in Build variables or Previews Base. `MAIL_FROM` must use a Resend-verified sending domain; it is separate from the submission recipient `hligon@getsparqd.com`. Do not paste secret values into chat or commit them.
+
+`keep_vars: true` preserves non-secret runtime settings added through the Cloudflare dashboard during subsequent Wrangler deployments. Values explicitly listed in `vars` still come from this file; encrypted secrets remain managed in Cloudflare. This also preserves dashboard-configured Access settings such as `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `ADMIN_EMAILS`.
+
 For local development, put the same values in a gitignored `.dev.vars` file. Turnstile's allowed hostname must match the local URL, and server validation stays enabled. Do not use dummy keys in production.
 
 5. Run `npm ci`, `npm test`, then `npm run deploy`. For Cloudflare Git builds, use build command `npm run build` and deploy command `npx wrangler deploy`. Keep the committed lockfile so `npm ci` works.
