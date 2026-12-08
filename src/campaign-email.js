@@ -1,0 +1,17 @@
+import { SITE_ORIGIN } from './site-config.js';
+export function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+}
+export function confirmationEmail({ interest, unsubscribeUrl, oneClickUrl }) {
+  const subscribed = interest === 'updates';
+  const title = subscribed ? 'You’re on the list.' : 'Thank you for reaching out.';
+  const message = subscribed ? 'You are subscribed to campaign updates. Thank you for being part of the conversation about South Anna’s future.' : interest === 'volunteer' ? 'We received your offer to volunteer. The campaign team will review your request and follow up.' : 'We received your concern. The campaign team will review your message.';
+  const note = subscribed ? 'You asked to receive campaign updates.' : 'This confirmation does not subscribe you to campaign updates.';
+  const footer = 'Unsubscribe stops campaign updates. You can still receive a confirmation when you send a new request.';
+  return {
+    subject: 'Thank you for contacting Dr. Bridget Charles',
+    text: `Dr. Bridget Charles Campaign\nCandidate for Hanover County Board of Supervisors, South Anna District\n\n${title}\n\n${message}\n\nReply to this email to reach the campaign team.\n\nEvery resident. Every voice.\n${SITE_ORIGIN}/\n\n${note}\nUnsubscribe from campaign updates: ${unsubscribeUrl}\n${footer}`,
+    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dr. Bridget Charles Campaign</title></head><body style="margin:0;background:#ffffff;color:#102b41;font-family:Arial,sans-serif"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#ffffff"><tr><td align="center"><table role="presentation" width="600" cellspacing="0" cellpadding="0" style="width:100%;max-width:600px"><tr><td style="padding:36px 24px 24px;border-bottom:3px solid #d5ac60"><p style="margin:0;font-size:24px;font-weight:bold;color:#102b41">Dr. Bridget Charles</p><p style="margin:8px 0 0;font-size:12px;line-height:1.6;letter-spacing:1px;color:#536571">SOUTH ANNA · HANOVER COUNTY, VIRGINIA</p></td></tr><tr><td style="padding:32px 24px"><h1 style="margin:0 0 20px;font-size:28px;line-height:1.3">${title}</h1><p style="font-size:16px;line-height:1.8">${message}</p><p style="font-size:16px;line-height:1.8">Reply to this email to reach the campaign team.</p><p style="margin:28px 0 24px"><a href="${SITE_ORIGIN}/" style="display:inline-block;background:#102b41;color:#ffffff;text-decoration:none;padding:14px 22px;font-weight:bold">Visit the campaign website</a></p><p style="font-size:18px;font-weight:bold">Every resident. Every voice.</p><p style="font-size:12px;line-height:1.8;color:#536571">Candidate for Hanover County Board of Supervisors, South Anna District.</p></td></tr><tr><td style="padding:24px;border-top:1px solid #dbe1e4;font-size:12px;line-height:1.8;color:#536571"><p style="margin:0 0 12px">${note}</p><a href="${escapeHtml(unsubscribeUrl)}" style="color:#102b41;text-decoration:underline">Unsubscribe from campaign updates</a><p style="margin:12px 0 0">${footer}</p></td></tr></table></td></tr></table></body></html>`,
+    headers: { 'Auto-Submitted': 'auto-replied', 'List-Unsubscribe': `<${oneClickUrl}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
+  };
+}

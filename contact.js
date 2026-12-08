@@ -96,7 +96,7 @@ import { normalizeEmail, emailError } from './email-validation.js';
       }
       form.reset(); selectionChanged();
       emailTouched = false; email.setCustomValidity(''); email.removeAttribute('aria-invalid'); emailFeedback.hidden = true; emailFeedback.textContent = '';
-      status.textContent = result.subscribed ? 'Thank you. You are subscribed to campaign updates. Reply to your confirmation email at any time to stop receiving them.' : result.autoReplySent ? 'Thank you. Your request has been sent to the campaign, and a confirmation email is on its way. Please check your spam folder too.' : 'Thank you. Your request has been sent to the campaign, but the confirmation email could not be sent. You do not need to submit again.';
+      status.textContent = result.subscribed ? 'Thank you. You are subscribed to campaign updates. Use the unsubscribe link in your confirmation email at any time to stop receiving them.' : result.autoReplySent ? 'Thank you. Your request has been sent to the campaign, and a confirmation email is on its way. Please check your spam folder too.' : 'Thank you. Your request has been sent to the campaign, but the confirmation email could not be sent. You do not need to submit again.';
     } catch (error) {
       status.textContent = error.name === 'TimeoutError' || error instanceof TypeError ? 'We could not confirm whether your request was received. Please wait before trying again to avoid sending a duplicate.' : error.message;
     } finally {

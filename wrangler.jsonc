@@ -11,12 +11,15 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/admin", "/admin/*"]
+    "run_worker_first": true
   },
+  "d1_databases": [{ "binding": "CAMPAIGN_DB", "database_name": "boardofsupers-campaign", "database_id": "842fc9ba-9af1-4258-9c2a-bff79ae776fd", "migrations_dir": "migrations" }],
+  "ratelimits": [
+    { "name": "CONTACT_LIMIT", "namespace_id": "67431001", "simple": { "limit": 5, "period": 60 } },
+    { "name": "RECIPIENT_LIMIT", "namespace_id": "67431002", "simple": { "limit": 1, "period": 60 } }
+  ],
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["campaign@bcharles4supervisor.com"] }],
   "vars": {
-    "CAMPAIGN_EMAIL": "bc4supervisor@gmail.com",
-    "CONTACT_RECIPIENT_EMAIL": "bc4supervisor@gmail.com",
     "MAIL_FROM": "campaign@bcharles4supervisor.com"
   }
 }

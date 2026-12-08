@@ -1,3 +1,6 @@
+import { limitIp, limitDelivery } from './contact-protection.js';
+import { confirmationEmail } from './campaign-email.js';
+import { createUnsubscribe, unsubscribe } from './unsubscribe.js';
 import { accessConfig, accessLoginUrl, authenticateAdmin } from './admin-auth.js';
 import { adminApi, json as adminJson, saveSubscriber, trackPageView } from './admin-api.js';
 import { renderAdminPage } from './admin-page.js';
@@ -12,7 +15,7 @@ const interests = {
 const json = (body, status = 200) => Response.json(body, {
   status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Robots-Tag': 'noindex, nofollow' },
 });
-const ready = env => Boolean(typeof env.EMAIL?.send === 'function' && normalizeEmail(env.MAIL_FROM || MAIL_FROM) && normalizeEmail(env.CAMPAIGN_EMAIL || CAMPAIGN_EMAIL) && env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY && normalizeEmail(env.CONTACT_RECIPIENT_EMAIL || CONTACT_RECIPIENT_EMAIL));
+const ready = env => Boolean(env.CAMPAIGN_DB && typeof env.CONTACT_LIMIT?.limit === 'function' && typeof env.RECIPIENT_LIMIT?.limit === 'function' && typeof env.EMAIL?.send === 'function' && normalizeEmail(env.MAIL_FROM || MAIL_FROM) && normalizeEmail(env.CAMPAIGN_EMAIL || CAMPAIGN_EMAIL) && env.TURNSTILE_SITE_KEY && env.TURNSTILE_SECRET_KEY && normalizeEmail(env.CONTACT_RECIPIENT_EMAIL || CONTACT_RECIPIENT_EMAIL));
 async function readBody(request) {
   const reader = request.body?.getReader();
   if (!reader) throw new Error('body');
@@ -42,6 +45,7 @@ export async function handleRequest(request, env, fetcher = fetch) {
   if (url.pathname === '/robots.txt' && url.hostname !== new URL(SITE_ORIGIN).hostname) {
     return new Response(request.method === 'HEAD' ? null : 'User-agent: *\nDisallow: /\n', { headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-cache' } });
   }
+  if (url.pathname === '/unsubscribe' || url.pathname === '/api/unsubscribe') return unsubscribe(request, env);
   if (url.pathname === '/api/traffic') return trackPageView(request, env);
   if (url.pathname === '/api/admin/logout') {
     const config = accessConfig(env);
@@ -79,6 +83,8 @@ export async function handleRequest(request, env, fetcher = fetch) {
   }
   if (url.pathname !== '/api/contact') {
     if (url.pathname.startsWith('/api/')) return json({ error: 'Not found.' }, 404);
+    const known = new Set(['/', '/index.html', '/DrBree.JPG', '/contact.js', '/email-validation.js', '/traffic.js', '/site.js', '/admin.css', '/admin.js', '/admin-favicon.svg', '/robots.txt', '/sitemap.xml']);
+    if (!known.has(url.pathname)) return new Response(request.method === 'HEAD' ? null : 'Page not found.', { status: 404, headers: { 'Content-Type': 'text/plain; charset=utf-8', 'X-Robots-Tag': 'noindex', 'Cache-Control': 'no-cache' } });
     const asset = await env.ASSETS.fetch(request);
     if (url.hostname === new URL(SITE_ORIGIN).hostname) return asset;
     const headers = new Headers(asset.headers);
@@ -88,6 +94,8 @@ export async function handleRequest(request, env, fetcher = fetch) {
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
   if (request.headers.get('Origin') !== url.origin) return json({ error: 'Please submit from the campaign website.' }, 403);
   if (!ready(env)) return json({ error: 'The form is temporarily unavailable. Please try again later.' }, 503);
+  const ipLimit = await limitIp(request, env);
+  if (ipLimit) return ipLimit;
   if (!request.headers.get('Content-Type')?.startsWith('application/json')) return json({ error: 'Use a JSON request.' }, 415);
   let data;
   try { data = await readBody(request); } catch { return json({ error: 'Please check your submission. The request is invalid or too large.' }, 400); }
@@ -117,6 +125,8 @@ export async function handleRequest(request, env, fetcher = fetch) {
       return json({ error: 'The security check expired or failed. Please try again.' }, 400);
     }
   } catch { return json({ error: 'The security check is temporarily unavailable. Please try again.' }, 503); }
+  const deliveryLimit = await limitDelivery(email, env);
+  if (deliveryLimit) return deliveryLimit;
   if (interest === 'updates') {
     try { await saveSubscriber(env.CAMPAIGN_DB, { name, email }); }
     catch {
@@ -140,8 +150,7 @@ export async function handleRequest(request, env, fetcher = fetch) {
   try {
     await sendMail(env, {
       to: [email], replyTo: campaignEmail,
-      subject: 'Thank you for contacting Dr. Bridget Charles',
-      text: `Thank you for contacting the campaign for Dr. Bridget Charles, candidate for Hanover County Board of Supervisors, South Anna District.\n\nWe received your request to ${interests[interest].toLowerCase()}. ${interest === 'updates' ? 'You are subscribed to campaign updates. Reply to this email if you would like to stop receiving updates.' : 'The campaign team will review your message.'}\n\nThis is an automatic confirmation. You can reply to this email to reach the campaign at ${campaignEmail}.\n\nDr. Bridget Charles Campaign\nEvery resident. Every voice.`,
+      ...confirmationEmail({ interest, ...await createUnsubscribe(env.CAMPAIGN_DB, email) }),
     });
     autoReplySent = true;
   } catch { console.error('Campaign request accepted; automatic reply was not confirmed by the email provider.'); }

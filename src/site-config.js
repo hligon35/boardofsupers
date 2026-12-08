@@ -1,6 +1,7 @@
 export const SITE_ORIGIN = 'https://bcharles4supervisor.com';
-export const CONTACT_RECIPIENT_EMAIL = 'bc4supervisor@gmail.com';
-export const CAMPAIGN_EMAIL = 'bc4supervisor@gmail.com';
+// Private recipient and Reply-To mailboxes must come from Cloudflare runtime settings.
+export const CONTACT_RECIPIENT_EMAIL = '';
+export const CAMPAIGN_EMAIL = '';
 
 export function canonicalRedirect(request) {
   const url = new URL(request.url);
