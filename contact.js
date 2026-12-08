@@ -63,11 +63,11 @@ import { normalizeEmail, emailError } from './email-validation.js';
         sitekey: config.siteKey, action: 'contact', size: 'flexible',
         callback(value) { token = value; if (/security check/i.test(status.textContent)) status.textContent = 'Ready to send your request.'; updateButton(); },
         'expired-callback'() { token = ''; updateButton(); status.textContent = 'Please complete the security check again.'; },
-        'error-callback'() { token = ''; updateButton(); status.textContent = 'The security check could not load. Please try again or email the campaign.'; },
+        'error-callback'() { token = ''; updateButton(); status.textContent = 'The security check could not load. Please reload the page and try again.'; },
       });
       status.textContent = 'Complete the security check to send your request.';
     } catch {
-      status.textContent = 'The form is temporarily unavailable. Please email bc4supervisor@gmail.com.';
+      status.textContent = 'The form is temporarily unavailable. Please try again later.';
     }
   }
   form.addEventListener('submit', async event => {
@@ -92,13 +92,13 @@ import { normalizeEmail, emailError } from './email-validation.js';
           emailFeedback.textContent = result.error || 'Enter a valid email address, such as name@example.com.';
           emailFeedback.hidden = false; email.setAttribute('aria-invalid', 'true'); email.focus();
         }
-        throw new Error(result?.error || 'We could not confirm your submission. Please email the campaign.');
+        throw new Error(result?.error || 'We could not confirm your submission. Please try again later.');
       }
       form.reset(); selectionChanged();
       emailTouched = false; email.setCustomValidity(''); email.removeAttribute('aria-invalid'); emailFeedback.hidden = true; emailFeedback.textContent = '';
-      status.textContent = result.subscribed ? 'Thank you. You are subscribed to campaign updates. You can email the campaign at any time to stop receiving them.' : result.autoReplySent ? 'Thank you. Your request has been sent to the campaign, and a confirmation email is on its way. Please check your spam folder too.' : 'Thank you. Your request has been sent to the campaign, but the confirmation email could not be sent. You do not need to submit again.';
+      status.textContent = result.subscribed ? 'Thank you. You are subscribed to campaign updates. Reply to your confirmation email at any time to stop receiving them.' : result.autoReplySent ? 'Thank you. Your request has been sent to the campaign, and a confirmation email is on its way. Please check your spam folder too.' : 'Thank you. Your request has been sent to the campaign, but the confirmation email could not be sent. You do not need to submit again.';
     } catch (error) {
-      status.textContent = error.name === 'TimeoutError' || error instanceof TypeError ? 'We could not confirm whether your request was received. Please email bc4supervisor@gmail.com before submitting again.' : error.message;
+      status.textContent = error.name === 'TimeoutError' || error instanceof TypeError ? 'We could not confirm whether your request was received. Please wait before trying again to avoid sending a duplicate.' : error.message;
     } finally {
       busy = false; token = ''; updateButton();
       if (widget !== undefined) window.turnstile.reset(widget);

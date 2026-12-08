@@ -16,38 +16,31 @@ npm run dev
 
 ## Contact form
 
-Visitors can share a concern, volunteer, or request campaign updates. Concerns require a message. Update requests require separate email permission. Submission records, including that permission, are temporarily emailed to **hligon@getsparqd.com** through `CONTACT_RECIPIENT_EMAIL`. The public campaign email and visitor confirmation Reply-To remain **bc4supervisor@gmail.com** through `CAMPAIGN_EMAIL`. With the admin database configured, explicit campaign update requests are also saved to the subscriber list. Concerns and volunteer requests are never subscribed automatically. This site does not send recurring campaign updates.
+Visitors can share a concern, volunteer, or request campaign updates. Concerns require a message. Update requests require separate email permission. Cloudflare Email Service delivers submissions to **bc4supervisor@gmail.com** through `CONTACT_RECIPIENT_EMAIL`, and sends a confirmation to the visitor. The Gmail address is private server configuration; it is not displayed on the website or returned in public API errors. Confirmations use the campaign Gmail address as Reply-To, so residents can reply to reach the team.
 
-The server validates request origin, size, fields, consent, and Turnstile hostname/action before calling Resend. Each accepted request sends a campaign notification with the visitor as Reply-To, then a plain-text confirmation with the campaign as Reply-To. The reply does not repeat visitor-supplied content. No contact details are written to application logs.
+The server validates email format, origin, size, fields, consent, and Turnstile hostname/action before sending. Notifications use the validated visitor email as Reply-To. Confirmations do not repeat visitor-supplied content. No contact details are written to application logs. Concerns and volunteers are never subscribed automatically; explicit update requests are saved only when the admin database is configured. This site does not send recurring newsletters.
 
-For concerns and volunteer requests, the UI shows success only when Resend accepts the campaign notification. For campaign update sign-ups, success requires durable subscriber storage; email notification failure does not erase an accepted subscription or ask the resident to sign up again. Provider acceptance does not prove inbox delivery; check Resend delivery events during the live test. If only the confirmation fails, the visitor is told the campaign received the request and not to resubmit. If a network failure makes delivery uncertain, the UI asks visitors to contact the campaign before retrying.
-
-Until runtime configuration is complete, the form stays hidden and the direct email remains available. There is no development bypass for server-side spam checks.
+For concerns and volunteers, success requires Cloudflare acceptance of the notification. For updates, success requires durable subscriber storage; a notification failure does not undo the subscription. A failed confirmation never asks the visitor to resubmit an accepted request. Provider acceptance does not guarantee inbox delivery: check the Cloudflare Email Sending activity log and recipient inbox/spam folders. Until runtime configuration is complete, the form stays hidden with an unavailable message; no private email address is disclosed.
 
 ## Production setup — Cloudflare Workers
 
-1. Confirm the existing Worker name matches `wrangler.jsonc` (`boardofsupers`), and preserve the existing production domain/routes. If the site currently uses GitHub Pages, it needs a backend deployment or migration before this form can run. If it uses Cloudflare Pages, adapt the deployment to Pages Functions rather than publishing static assets alone.
-2. In Resend, verify a domain you control and choose a sender such as `Dr. Bridget Charles Campaign <campaign@YOUR_VERIFIED_DOMAIN>`. The recipient and public campaign Reply-To are separate from the authenticated sender; keep `MAIL_FROM` on an existing Resend-verified domain. Use a sending key authorized for that domain.
-3. Create a Cloudflare Turnstile widget for the exact production hostname(s).
-4. Set these production values in the Worker's Settings → Variables and Secrets. Encrypt API keys and the Turnstile secret. Never put secret values into HTML, Git, build logs, or chat:
+1. Use Worker `boardofsupers` with the existing custom domains and routes.
+2. In Cloudflare **Compute → Email Service → Email Sending**, onboard `bcharles4supervisor.com` and confirm sending is Enabled with DNS Configured. Sending to visitors requires an account plan that permits non-verified recipients. Email Routing alone, restricted to verified destinations, is insufficient for visitor confirmations.
+3. Deploy the committed `send_email` binding named `EMAIL`. It allows only `campaign@bcharles4supervisor.com` as sender and permits visitor recipients for confirmations. No Resend key is required.
+4. Keep these production runtime values; encrypt the Turnstile secret and never paste it into chat or commit it:
 
 | Name | Value |
 | --- | --- |
-| `RESEND_API_KEY` | Resend sending API key (secret) |
-| `MAIL_FROM` | Verified sender, including campaign display name |
-| `TURNSTILE_SITE_KEY` | Turnstile public site key |
-| `TURNSTILE_SECRET_KEY` | Turnstile secret (secret) |
-| `CAMPAIGN_EMAIL` | `bc4supervisor@gmail.com` (public campaign contact / confirmation Reply-To) |
-| `CONTACT_RECIPIENT_EMAIL` | `hligon@getsparqd.com` (temporary submission recipient, already in Wrangler vars) |
+| `MAIL_FROM` | `campaign@bcharles4supervisor.com` (onboarded Cloudflare sender) |
+| `TURNSTILE_SITE_KEY` | Existing widget's public site key |
+| `TURNSTILE_SECRET_KEY` | Existing widget's encrypted secret |
+| `CAMPAIGN_EMAIL` | `bc4supervisor@gmail.com` (private confirmation Reply-To) |
+| `CONTACT_RECIPIENT_EMAIL` | `bc4supervisor@gmail.com` (private submission destination) |
 
-The contact form is available only when **all four** runtime settings are present: `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, `RESEND_API_KEY`, and `MAIL_FROM`. Turnstile keys by themselves do not enable delivery. Store `RESEND_API_KEY` and `TURNSTILE_SECRET_KEY` as encrypted secrets on the **boardofsupers production Worker**, rather than only in Build variables or Previews Base. `MAIL_FROM` must use a Resend-verified sending domain; it is separate from the submission recipient `hligon@getsparqd.com`. Do not paste secret values into chat or commit them.
+The form requires the `EMAIL.send` binding, valid sender/recipient/Reply-To addresses, and both Turnstile settings. `keep_vars: true` preserves dashboard-created non-secret runtime settings during subsequent deployments; values explicitly listed in `vars` still come from the file. Secrets remain managed in Cloudflare. For local development use a gitignored `.dev.vars`; local email simulation does not deliver messages. Never use dummy Turnstile keys in production.
 
-`keep_vars: true` preserves non-secret runtime settings added through the Cloudflare dashboard during subsequent Wrangler deployments. Values explicitly listed in `vars` still come from this file; encrypted secrets remain managed in Cloudflare. This also preserves dashboard-configured Access settings such as `CF_ACCESS_TEAM_DOMAIN`, `CF_ACCESS_AUD`, and `ADMIN_EMAILS`.
-
-For local development, put the same values in a gitignored `.dev.vars` file. Turnstile's allowed hostname must match the local URL, and server validation stays enabled. Do not use dummy keys in production.
-
-5. Run `npm ci`, `npm test`, then `npm run deploy`. For Cloudflare Git builds, use build command `npm run build` and deploy command `npx wrangler deploy`. Keep the committed lockfile so `npm ci` works.
-6. Open the production contact section and submit each request type using a real test inbox. Confirm the campaign notification arrives at hligon@getsparqd.com, its Reply button addresses the submitter, and the submitter receives an acknowledgement whose Reply button addresses the campaign. Confirm inbox/spam placement and Resend delivery events. Test validation, update consent, and mobile layout before announcing launch.
+5. Run `npm ci`, `npm test`, and `npm run deploy`. Cloudflare Git build command: `npm run build`; deploy command: `npx wrangler deploy`.
+6. Submit a real form test from production. Verify the notification reaches the Gmail inbox, its Reply button addresses the visitor, and the visitor receives a confirmation whose Reply button addresses the campaign. Check Cloudflare Email Sending activity and spam folders. Also test invalid addresses, consent, security failure and mobile layout.
 
 ## Content and assets
 

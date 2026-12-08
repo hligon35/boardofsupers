@@ -1,5 +1,5 @@
 export const SITE_ORIGIN = 'https://bcharles4supervisor.com';
-export const CONTACT_RECIPIENT_EMAIL = 'hligon@getsparqd.com';
+export const CONTACT_RECIPIENT_EMAIL = 'bc4supervisor@gmail.com';
 export const CAMPAIGN_EMAIL = 'bc4supervisor@gmail.com';
 
 export function canonicalRedirect(request) {
@@ -13,3 +13,5 @@ export function canonicalRedirect(request) {
   target.search = url.search;
   return new Response(null, { status: 308, headers: { Location: target.toString() } });
 }
+
+export const MAIL_FROM = 'campaign@bcharles4supervisor.com';

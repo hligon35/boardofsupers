@@ -13,8 +13,10 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api/*", "/admin", "/admin/*"]
   },
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["campaign@bcharles4supervisor.com"] }],
   "vars": {
     "CAMPAIGN_EMAIL": "bc4supervisor@gmail.com",
-    "CONTACT_RECIPIENT_EMAIL": "hligon@getsparqd.com"
+    "CONTACT_RECIPIENT_EMAIL": "bc4supervisor@gmail.com",
+    "MAIL_FROM": "campaign@bcharles4supervisor.com"
   }
 }
