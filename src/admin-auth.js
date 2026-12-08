@@ -1,9 +1,8 @@
 const keyCache = new Map();
 export function accessLoginUrl(requestUrl, config) {
-  const redirect = new URL('/admin/analytics', requestUrl);
-  const login = new URL(`/cdn-cgi/access/login/${redirect.hostname}`, `https://${config.team}`);
-  login.search = new URLSearchParams({ kid: config.audience, redirect_url: redirect.pathname }).toString();
-  return login.toString();
+  // Let the protected application route initiate the Cloudflare Access challenge.
+  // Access generates its own login URL and return state for the application path.
+  return config ? new URL('/admin/analytics', requestUrl).toString() : '';
 }
 export function accessConfig(env) {
   const team = (env.CF_ACCESS_TEAM_DOMAIN || '').trim().replace(/^https:\/\//, '').replace(/\/$/, '');
