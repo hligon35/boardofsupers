@@ -29,7 +29,7 @@ test('machine-readable identity refers to visible facts, sections and an actual 
  assert.doesNotMatch(JSON.stringify(graph), /hligon@getsparqd|streetAddress|ElectionEvent/);
 });
 test('crawler rules permit public discovery and exclude admin/API paths', () => {
- const robots = readFileSync(new URL('../robots.txt', import.meta.url), 'utf8');
+ const robots = readFileSync(new URL('../robots.txt', import.meta.url), 'utf8').replace(/\r\n/g, '\n'); // normalize CRLF from Windows checkouts
  assert.match(robots, /User-agent: \*\nAllow: \/\n/);
  assert.match(robots, /Disallow: \/admin\//);
  assert.match(robots, /Disallow: \/api\//);
