@@ -157,10 +157,10 @@ test('missing Cloudflare acceptance receipt does not report successful delivery'
  assert.equal((await runRequest(request(), env, mock.fetcher)).status, 502);
  assert.equal(mock.calls.length, 2);
 });
-test('public assets do not publish the campaign Gmail address', async () => {
+test('the client-approved campaign email is visible as a mailto link without exposing runtime routing in the form script', async () => {
  const { readFile } = await import('node:fs/promises');
- for (const path of ['index.html', 'contact.js']) {
-  const source = await readFile(new URL('../' + path, import.meta.url), 'utf8');
-  assert(!source.includes('@gmail.com'), path);
- }
+ const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+ assert(html.includes('href="mailto:bc4supervisor@gmail.com">bc4supervisor@gmail.com</a>'));
+ const script = await readFile(new URL('../contact.js', import.meta.url), 'utf8');
+ assert(!script.includes('@gmail.com'));
 });

@@ -16,7 +16,7 @@ npm run dev
 
 ## Contact form
 
-Visitors can share a concern, volunteer, or request campaign updates. Concerns require a message. Update requests require separate email permission. Cloudflare Email Service delivers submissions to the private campaign inbox through `CONTACT_RECIPIENT_EMAIL`, and sends a confirmation to the visitor. The Gmail address is private server configuration; it is not displayed on the website or returned in public API errors. Confirmations use the campaign Gmail address as Reply-To, so residents can reply to reach the team.
+Visitors can share a concern, volunteer, or request campaign updates. Concerns require a message. Update requests require separate email permission. Cloudflare Email Service delivers submissions to the private campaign inbox through `CONTACT_RECIPIENT_EMAIL`, and sends a confirmation to the visitor. The client-approved campaign Gmail address is displayed as a mailto link in Get involved. Delivery routing remains configured in Cloudflare and is not returned in public API errors. Confirmations use the campaign Gmail address as Reply-To, so residents can reply to reach the team.
 
 The server validates email format, origin, size, fields, consent, and Turnstile hostname/action before sending. Notifications use the validated visitor email as Reply-To. Confirmations do not repeat visitor-supplied content. No contact details are written to application logs. Concerns and volunteers are never subscribed automatically; explicit update requests are saved only when the admin database is configured. This site does not send recurring newsletters.
 
@@ -53,7 +53,7 @@ The form requires `EMAIL.send`, `CAMPAIGN_DB`, both rate-limit bindings, valid s
 
 ## Content and assets
 
-The biography opens with the supplied Rockville and government-service statement. The mission reproduces the supplied copy. Seven priority cards cover schools, farmland, growth, spending, emergency response, broadband, and public input. Official Virginia voter information remains linked.
+The biography opens with the supplied Rockville and government-service statement. The mission reproduces the supplied copy. Seven priority cards cover schools, farmland, water and rural character, spending, emergency response, broadband, and public input. The water card links to the client-supplied Mountain Road case study with a Richmond BizSense source link; an adjacent note contains the client’s road-plan commitment. Official Virginia voter information remains linked.
 
 The candidate portrait is the supplied `DrBree.JPG`; see [ASSET_CREDITS.md](ASSET_CREDITS.md). Biographical background comes from [B3U](https://b3unstoppable.net/about/). Campaign committee details and any required authorization wording must be supplied by the campaign; they are not invented here.
 
